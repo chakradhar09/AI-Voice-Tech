@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Voice AI Pipeline</title>
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+    <div class="ambient ambient-left"></div>
+    <div class="ambient ambient-right"></div>
+
+    <main class="shell">
+        <section class="hero panel panel-hero">
+            <div class="eyebrow-row">
+                <span class="eyebrow">Realtime Voice Stack</span>
+                <span class="connection-pill disconnected" id="connectionPill">
+                    <span class="connection-dot" id="connDot"></span>
+                    <span id="connLabel">Disconnected</span>
+                </span>
+            </div>
+
+            <div class="hero-grid">
+                <div>
+                    <h1>Voice AI Control Room</h1>
+                    <p class="hero-copy">
+                        A live operator view for microphone capture, transcription, retrieval, reasoning, and speech output.
+                    </p>
+                </div>
+
+                <div class="hero-metrics">
+                    <article class="metric-card">
+                        <span class="metric-label">Pipeline State</span>
+                        <strong class="metric-value" id="heroState">Idle</strong>
+                    </article>
+                    <article class="metric-card">
+                        <span class="metric-label">System Health</span>
+                        <strong class="metric-value" id="healthValue">Checking</strong>
+                    </article>
+                </div>
+            </div>
+        </section>
+
+        <section class="dashboard-grid">
+            <!-- Mic controls + status -->
+            <article class="panel mic-panel" id="micPanel">
+                <div class="mic-inner">
+                    <div class="mic-ring" id="micRing">
+                        <button class="mic-button" id="micToggle" type="button" aria-label="Toggle microphone">
+                            <svg class="mic-svg" id="micSvg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+                                <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                                <line x1="12" y1="19" x2="12" y2="23"/>
+                                <line x1="8" y1="23" x2="16" y2="23"/>
+                            </svg>
+                            <svg class="mic-svg mic-svg-muted" id="micSvgMuted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;">
+                                <line x1="1" y1="1" x2="23" y2="23"/>
+                                <path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/>
+                                <path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2c0 .76-.13 1.49-.35 2.17"/>
+                                <line x1="12" y1="19" x2="12" y2="23"/>
+                                <line x1="8" y1="23" x2="16" y2="23"/>
+                            </svg>
+                        </button>
+                    </div>
+
+                    <div class="mic-info">
+                        <p class="section-kicker">Microphone</p>
+                        <h2 id="micStatusLabel">Active</h2>
+                        <p class="mic-hint" id="micHint">Server mic is streaming. Click the button to mute.</p>
+                    </div>
+
+                    <div class="level-meter" aria-label="Audio level">
+                        <div class="level-bar" id="levelBar"></div>
+                    </div>
+
+                    <!-- Interrupt button -->
+                    <button class="interrupt-button" id="interruptBtn" type="button" style="display:none;" aria-label="Interrupt response">
+                        <svg viewBox="0 0 24 24" fill="currentColor" width="22" height="22">
+                            <rect x="4" y="4" width="16" height="16" rx="2"/>
+                        </svg>
+                        <span id="interruptLabel">Interrupt</span>
+                    </button>
+                </div>
+            </article>
+
+            <!-- Status card -->
+            <article class="panel status-panel" id="statusCard" data-state="idle">
+                <div class="status-ring">
+                    <div class="status-icon" id="statusIcon">○</div>
+                </div>
+                <div class="status-content">
+                    <p class="section-kicker">Current Stage</p>
+                    <h2 id="statusLabel">Idle</h2>
+                    <p class="status-detail" id="statusDetail">Waiting for live voice input from the host machine.</p>
+                </div>
+            </article>
+
+            <!-- Chat panel (full-width) -->
+            <article class="panel chat-panel">
+                <div class="panel-header">
+                    <div>
+                        <p class="section-kicker">Conversation</p>
+                        <h2>Chat</h2>
+                    </div>
+                    <button class="ghost-button" id="resetButton" type="button">Clear chat</button>
+                </div>
+
+                <div class="chat-feed" id="chatFeed">
+                    <div class="empty-state" id="emptyState">
+                        <div class="empty-icon">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="42" height="42">
+                                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                            </svg>
+                        </div>
+                        <p>No messages yet</p>
+                        <span>Speak into the microphone or type below to start a conversation.</span>
+                    </div>
+                </div>
+
+                <!-- Typing / thinking indicator -->
+                <div class="typing-indicator" id="typingIndicator" style="display:none;">
+                    <span class="typing-dot"></span>
+                    <span class="typing-dot"></span>
+                    <span class="typing-dot"></span>
+                    <span class="typing-text" id="typingText">Thinking</span>
+                </div>
+
+                <!-- Chat composer -->
+                <form class="chat-composer" id="chatForm" autocomplete="off">
+                    <input type="text" class="chat-input" id="chatInput" placeholder="Type a message..." aria-label="Message input" maxlength="500">
+                    <button type="submit" class="send-button" id="sendButton" aria-label="Send message">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="20" height="20">
+                            <line x1="22" y1="2" x2="11" y2="13"/>
+                            <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+                        </svg>
+                    </button>
+                </form>
+            </article>
+
+            <!-- Timeline -->
+            <article class="panel timeline-panel">
+                <div class="panel-header">
+                    <div>
+                        <p class="section-kicker">Pipeline Telemetry</p>
+                        <h2>Recent Events</h2>
+                    </div>
+                </div>
+                <div class="timeline" id="timeline"></div>
+            </article>
+        </section>
+    </main>
+
+    <script src="/static/app.js" defer></script>
+</body>
+</html>

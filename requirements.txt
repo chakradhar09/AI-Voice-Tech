@@ -1,0 +1,28 @@
+# Core Audio
+sounddevice==0.5.1
+soundfile==0.13.1
+numpy==2.2.4
+noisereduce==3.0.3
+
+# Speech-to-Text & TTS
+elevenlabs==1.55.0
+
+# LLM
+google-genai==1.7.0
+
+# RAG
+chromadb==0.6.3
+langchain==0.3.21
+
+# Web Framework
+fastapi==0.115.11
+uvicorn==0.34.0
+
+# Config
+python-dotenv==1.0.1
+pydantic==2.10.6
+
+# Testing
+pytest==8.3.5
+pytest-asyncio==0.25.3
+httpx==0.28.1

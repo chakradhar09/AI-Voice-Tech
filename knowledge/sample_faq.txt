@@ -1,0 +1,34 @@
+Voice AI Assistant - Product FAQ
+
+Q: What is the Voice AI Pipeline?
+A: The Voice AI Pipeline is a real-time conversational voice AI system that captures audio from your microphone, processes it through noise suppression, detects speech using Voice Activity Detection (VAD), transcribes it using ElevenLabs Speech-to-Text, generates intelligent responses using Google Gemini 2.0 Flash with RAG context, and speaks the response back using ElevenLabs Text-to-Speech. The entire loop runs in near real-time.
+
+Q: What technology stack does it use?
+A: The pipeline uses Python with sounddevice for audio capture, noisereduce for noise suppression, energy-based VAD for speech detection, ElevenLabs API for both STT and TTS, Google Gemini 2.0 Flash for the language model, and ChromaDB with Gemini Embeddings for the RAG knowledge base. The web UI is built with FastAPI and WebSockets.
+
+Q: How does the noise suppression work?
+A: The noise suppression module uses spectral gating via the noisereduce library. It analyzes the frequency spectrum of the audio and subtracts stationary background noise patterns, leaving the speech signal cleaner. This improves ASR accuracy significantly in noisy environments.
+
+Q: What is RAG and how is it used here?
+A: RAG stands for Retrieval-Augmented Generation. Instead of relying solely on the LLM's pre-trained knowledge, the system first searches a local knowledge base (stored in ChromaDB) for relevant information related to the user's question. The most relevant document chunks are injected into the LLM prompt as context, resulting in more accurate, grounded answers that reference real data.
+
+Q: How does Voice Activity Detection work?
+A: The VAD module monitors the RMS energy level of each audio frame. When the energy exceeds a configurable threshold, it marks the frame as containing speech. The Speech Segment Accumulator then collects consecutive speech frames into segments, with a silence hangover period to avoid splitting sentences. Only segments longer than a minimum duration are sent to the STT service.
+
+Q: What is barge-in detection?
+A: Barge-in detection allows the user to interrupt the AI while it's speaking. If the system detects speech from the microphone while TTS audio is playing, it immediately stops the TTS playback and begins listening to the user's new input. This creates a more natural conversational experience.
+
+Q: What audio format does the system use?
+A: The system captures audio at 16kHz sample rate, 32-bit float, mono channel. Audio frames are 30ms long (480 samples at 16kHz). This is the standard format for speech AI applications, providing a good balance between quality and processing efficiency.
+
+Q: How can I add my own knowledge to the system?
+A: Place text files (.txt) or markdown files (.md) in the knowledge/ directory. The RAG service automatically loads, chunks, and indexes all files in this directory at startup. The chunks are embedded using Google's gemini-embedding-001 model and stored in ChromaDB for fast similarity search.
+
+Q: What are the free tier limits?
+A: Google Gemini 2.0 Flash free tier allows 15 requests per minute and 1 million tokens per day. ElevenLabs free tier provides shared quota for both STT and TTS. The system is designed to work within these limits for demonstration and development purposes.
+
+Q: How do I run the application?
+A: First, set up your environment with the setup script or manually create a virtual environment and install dependencies from requirements.txt. Then copy .env.example to .env and fill in your API keys. Run "python main.py" for the terminal interface, or "python main.py server" for the web UI at http://localhost:8000.
+
+Q: What is the system architecture?
+A: The pipeline follows this flow: Microphone Input -> Audio Streaming -> Noise Suppression -> VAD -> ASR (STT) -> LLM + RAG -> TTS -> Audio Response. Each stage is a modular service that can be independently tested and configured. The pipeline orchestrator manages state transitions and event broadcasting.
