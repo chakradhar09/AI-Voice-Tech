@@ -8,3 +8,6 @@ chroma_db/
 .vscode/
 *.log
 .playwright-mcp/
+
+# Demo video working files (scripts are in brag-output/work; regenerate with record.py, outro.py, edit.py)
+brag-output/
