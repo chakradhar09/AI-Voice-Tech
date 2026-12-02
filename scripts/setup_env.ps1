@@ -35,7 +35,7 @@ if (-not (Test-Path ".env")) {
         Copy-Item ".env.example" ".env"
         Write-Host "Created .env from .env.example - fill in your API keys!" -ForegroundColor Yellow
     } else {
-        Write-Host "WARNING: No .env file found. Create one with GEMINI_API_KEY and ELEVENLABS_API_KEY." -ForegroundColor Red
+        Write-Host "WARNING: No .env file found. Create one with SARVAM_API_KEY." -ForegroundColor Red
     }
 } else {
     Write-Host ".env file exists." -ForegroundColor Green

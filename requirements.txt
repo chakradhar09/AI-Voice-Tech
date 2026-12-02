@@ -4,18 +4,17 @@ soundfile==0.13.1
 numpy==2.2.4
 noisereduce==3.0.3
 
-# Speech-to-Text & TTS
-elevenlabs==1.55.0
-
-# LLM
-google-genai==1.7.0
+# Sarvam AI (STT, LLM, embeddings, TTS) over HTTP
+httpx==0.28.1
 
 # RAG
 chromadb==0.6.3
-langchain==0.3.21
+langchain-text-splitters==0.3.11
 
 # Web Framework
-fastapi==0.115.11
+fastapi==0.141.1  # last release before it required opentelemetry-api>=1.44 (clashes with chromadb)
+# Pinned: fastapi allows any starlette>=0.46; 1.10.0 fixes CVE-2025-62727 and later CVEs
+starlette==1.10.0
 uvicorn==0.34.0
 
 # Config
@@ -25,4 +24,3 @@ pydantic==2.10.6
 # Testing
 pytest==8.3.5
 pytest-asyncio==0.25.3
-httpx==0.28.1

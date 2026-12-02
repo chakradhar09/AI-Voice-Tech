@@ -12,12 +12,18 @@ from fastapi.staticfiles import StaticFiles
 
 from src.core.config import config
 from src.core.pipeline import PipelineEvent, PipelineState, VoicePipeline
+from src.services.sarvam import TTS_LANGUAGES
 
 
 pipeline: VoicePipeline | None = None
 pipeline_thread: threading.Thread | None = None
 connected_clients: list[WebSocket] = []
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+MAX_TEXT_CHARS = 2000
+# Browsers always send Origin on WebSocket handshakes, so a foreign page can't hijack /ws.
+# A missing Origin means a non-browser client (script, curl); those can already reach the
+# localhost-only port directly, so allowing them adds no cross-site exposure.
+ALLOWED_ORIGINS = {f"http://127.0.0.1:{config.port}", f"http://localhost:{config.port}"}
 
 
 @asynccontextmanager
@@ -36,8 +42,11 @@ async def lifespan(app: FastAPI):
 
     yield
 
+    # Only signal: the pipeline thread does its own cleanup (mic, HTTP clients).
     if pipeline:
         pipeline.stop()
+    if pipeline_thread:
+        await asyncio.to_thread(pipeline_thread.join, 5.0)
     print("Voice pipeline stopped.")
 
 
@@ -70,20 +79,23 @@ def _serialize(value: object) -> object:
 
 
 async def _broadcast(message: str) -> None:
-    disconnected: list[WebSocket] = []
-    for ws in connected_clients:
-        try:
-            await ws.send_text(message)
-        except Exception:
-            disconnected.append(ws)
-    for ws in disconnected:
-        if ws in connected_clients:
+    clients = list(connected_clients)
+    results = await asyncio.gather(
+        *(asyncio.wait_for(ws.send_text(message), timeout=2.0) for ws in clients),
+        return_exceptions=True,
+    )
+    for ws, result in zip(clients, results):
+        if isinstance(result, Exception) and ws in connected_clients:
             connected_clients.remove(ws)
 
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket) -> None:
     global _loop
+    origin = websocket.headers.get("origin")
+    if origin is not None and origin not in ALLOWED_ORIGINS:
+        await websocket.close(code=1008)
+        return
     await websocket.accept()
     connected_clients.append(websocket)
     _loop = asyncio.get_event_loop()
@@ -98,8 +110,12 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
             }))
 
         while True:
-            data = await websocket.receive_text()
-            msg = json.loads(data)
+            try:
+                msg = json.loads(await websocket.receive_text())
+            except (KeyError, TypeError, ValueError):  # binary frame or bad JSON
+                continue
+            if not isinstance(msg, dict):
+                continue
             action = msg.get("action")
 
             if action == "reset":
@@ -130,14 +146,31 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 }))
 
             elif action == "send_text":
-                text = msg.get("text", "").strip()
-                if text and pipeline:
-                    import threading as _t
-                    _t.Thread(
-                        target=pipeline.process_text_input,
-                        args=(text,),
-                        daemon=True,
-                    ).start()
+                text = msg.get("text")
+                if not isinstance(text, str) or not text.strip() or not pipeline:
+                    continue
+                if len(text) > MAX_TEXT_CHARS:
+                    data = {"error": f"Message too long (max {MAX_TEXT_CHARS} characters)."}
+                elif not pipeline.submit_text(text.strip()):
+                    data = {"info": "busy"}  # one turn at a time; rejected, not queued
+                else:
+                    continue
+                await websocket.send_text(json.dumps({
+                    "state": pipeline.state.value,
+                    "data": data,
+                    "timestamp": 0,
+                }))
+
+            elif action == "set_language":
+                # "auto" = reply in the language the user spoke
+                choice = msg.get("language")
+                if pipeline and isinstance(choice, str) and (choice == "auto" or choice in TTS_LANGUAGES):
+                    pipeline.set_voice_language(None if choice == "auto" else choice)
+                await websocket.send_text(json.dumps({
+                    "state": pipeline.state.value if pipeline else "idle",
+                    "data": {"voice_language": (pipeline.voice_language if pipeline else None) or "auto"},
+                    "timestamp": 0,
+                }))
 
             elif action == "interrupt":
                 if pipeline:
@@ -166,4 +199,5 @@ async def health() -> dict[str, object]:
         "pipeline_state": pipeline.state.value if pipeline else "not_started",
         "muted": pipeline.muted if pipeline else False,
         "speaking": pipeline.state == PipelineState.SPEAKING if pipeline else False,
+        "voice_language": (pipeline.voice_language if pipeline else None) or "auto",
     }

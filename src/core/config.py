@@ -16,19 +16,23 @@ class AppConfig:
     sample_rate: int = 16_000
     channels: int = 1
     frame_ms: int = 30
-    silence_hangover_ms: int = 500
-    vad_energy_threshold: float = 0.015
+    # Pause allowed mid-question before the turn ends; 500 ms cut people off between words.
+    silence_hangover_ms: int = 800
+    # Calibration knob: laptop mic arrays speak at ~0.006–0.03 RMS, room noise ~0.001.
+    vad_energy_threshold: float = float(os.getenv("VAD_THRESHOLD", "0.008"))
     min_speech_ms: int = 250
-    mic_device: str | int | None = None
+    # Name substring or index from `python -m sounddevice`; empty = Windows default input.
+    mic_device: str | int | None = os.getenv("MIC_DEVICE") or None
     enable_noise_suppression: bool = True
 
-    # API keys
-    gemini_api_key: str | None = os.getenv("GEMINI_API_KEY")
-    elevenlabs_api_key: str | None = os.getenv("ELEVENLABS_API_KEY")
-    elevenlabs_voice_id: str = os.getenv("ELEVENLABS_VOICE_ID", "JBFqnCBsd6RMkjVDRZzb")
+    # API key (Sarvam powers STT, LLM, embeddings and TTS)
+    sarvam_api_key: str | None = os.getenv("SARVAM_API_KEY")
+
+    # STT
+    stt_model: str = "saaras:v4"
 
     # LLM
-    gemini_model: str = "gemini-2.0-flash"
+    llm_model: str = "sarvam-105b-conversations"
     system_instruction: str = (
         "You are a helpful voice assistant. Keep responses concise "
         "(2-3 sentences max) since they will be spoken aloud. "
@@ -40,16 +44,17 @@ class AppConfig:
     # RAG
     knowledge_dir: str = str(PROJECT_ROOT / "knowledge")
     chroma_persist_dir: str = str(PROJECT_ROOT / "chroma_db")
-    embedding_model: str = "models/gemini-embedding-001"
+    embedding_model: str = "embeddinggemma-2"
     rag_chunk_size: int = 500
     rag_chunk_overlap: int = 50
     rag_top_k: int = 3
 
     # TTS
-    tts_model_id: str = "eleven_flash_v2_5"
+    tts_model: str = "bulbul:v4-flash"
+    tts_speaker: str | None = os.getenv("SARVAM_TTS_SPEAKER")  # None = model default voice
 
-    # Server
-    host: str = "0.0.0.0"
+    # Server (localhost only; put a reverse proxy with auth in front to expose it)
+    host: str = "127.0.0.1"
     port: int = 8000
 
     @property

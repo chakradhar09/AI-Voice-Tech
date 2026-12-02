@@ -1,61 +1,41 @@
 from __future__ import annotations
 
 from io import BytesIO
-from typing import Any
 
-from elevenlabs import ElevenLabs
 import soundfile as sf
 
 from src.models.audio import SpeechSegment
-from src.models.transcription import TranscriptionResult, WordTimestamp
+from src.models.transcription import TranscriptionResult
+from src.services.sarvam import make_client
+
+# Sarvam's REST /speech-to-text rejects audio longer than 30 s.
+MAX_REST_SECONDS = 30
 
 
-class ElevenLabsSpeechToTextService:
-    def __init__(self, api_key: str, model_id: str = "scribe_v1") -> None:
-        self._client = ElevenLabs(api_key=api_key)
-        self._model_id = model_id
+class SarvamSpeechToTextService:
+    """Speech-to-text with Sarvam Saaras. Detects the spoken language automatically."""
+
+    def __init__(self, api_key: str, model: str = "saaras:v4", mode: str = "transcribe") -> None:
+        self._client = make_client(api_key)
+        self._model = model
+        self._mode = mode
 
     def transcribe(self, segment: SpeechSegment) -> TranscriptionResult:
-        audio_file = self._to_wav_file(segment)
-        response = self._client.speech_to_text.convert(
-            file=audio_file,
-            model_id=self._model_id,
+        # ponytail: clips to the first 30 s; move to Sarvam's streaming STT if longer
+        # monologues matter.
+        samples = segment.samples[: segment.sample_rate * MAX_REST_SECONDS]
+        wav = BytesIO()
+        sf.write(wav, samples, segment.sample_rate, format="WAV")
+
+        response = self._client.post(
+            "/speech-to-text",
+            files={"file": ("segment.wav", wav.getvalue(), "audio/wav")},
+            data={"model": self._model, "mode": self._mode, "language_code": "unknown"},
         )
-        payload = response.__dict__ if hasattr(response, "__dict__") else response
-        text = self._read_value(payload, "text") or self._read_value(payload, "transcript") or ""
-        language = self._read_value(payload, "language")
-        duration = self._read_value(payload, "duration")
-        words = self._parse_words(self._read_value(payload, "words") or [])
+        response.raise_for_status()
+        payload = response.json()
         return TranscriptionResult(
-            text=text.strip(),
-            language=language,
-            duration_seconds=float(duration) if duration is not None else None,
-            words=words,
+            text=(payload.get("transcript") or "").strip(),
+            language=payload.get("language_code"),
+            duration_seconds=len(samples) / segment.sample_rate,
         )
-
-    def _to_wav_file(self, segment: SpeechSegment) -> BytesIO:
-        audio_file = BytesIO()
-        sf.write(audio_file, segment.samples, segment.sample_rate, format="WAV")
-        audio_file.seek(0)
-        audio_file.name = "segment.wav"
-        return audio_file
-
-    def _parse_words(self, words_payload: list[Any]) -> list[WordTimestamp]:
-        parsed_words: list[WordTimestamp] = []
-        for word in words_payload:
-            parsed_words.append(
-                WordTimestamp(
-                    text=self._read_value(word, "text") or "",
-                    start=self._to_float(self._read_value(word, "start")),
-                    end=self._to_float(self._read_value(word, "end")),
-                )
-            )
-        return parsed_words
-
-    def _read_value(self, payload: Any, key: str) -> Any:
-        if isinstance(payload, dict):
-            return payload.get(key)
-        return getattr(payload, key, None)
-
-    def _to_float(self, value: Any) -> float | None:
-        return float(value) if value is not None else None

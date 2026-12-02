@@ -24,6 +24,10 @@ class SpeechSegmentAccumulator:
     _speech_started_at: float | None = None
     _last_speech_at: float | None = None
 
+    @property
+    def active(self) -> bool:
+        return bool(self._speech_frames)
+
     def push(self, frame: AudioFrame, has_speech: bool) -> SpeechSegment | None:
         if has_speech:
             self._append_speech(frame)

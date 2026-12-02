@@ -24,9 +24,10 @@ class Conversation:
         if len(self.messages) > self.max_history:
             self.messages = self.messages[-self.max_history :]
 
-    def to_gemini_contents(self) -> list[dict[str, str]]:
+    def to_messages(self) -> list[dict[str, str]]:
+        """OpenAI-style chat messages. The caller adds the system prompt."""
         return [
-            {"role": msg.role.value, "parts": [{"text": msg.content}]}
+            {"role": msg.role.value, "content": msg.content}
             for msg in self.messages
             if msg.role != Role.SYSTEM
         ]

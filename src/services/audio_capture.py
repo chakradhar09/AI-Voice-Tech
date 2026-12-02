@@ -76,6 +76,14 @@ class AudioInputStream:
     def read(self, timeout: float = 1.0) -> AudioFrame:
         return self._queue.get(timeout=timeout)
 
+    def clear(self) -> None:
+        """Drop all buffered frames."""
+        while True:
+            try:
+                self._queue.get_nowait()
+            except queue.Empty:
+                return
+
     def stop(self) -> None:
         if self._stream is None:
             return
