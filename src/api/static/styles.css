@@ -266,7 +266,7 @@ a {
 .conversation {
     overflow-y: auto;
     overscroll-behavior: contain;
-    max-height: calc(100dvh - 330px);
+    max-height: max(calc(100dvh - 330px), 160px); /* short windows keep a readable transcript */
     -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 64px);
     mask-image: linear-gradient(to bottom, transparent 0, #000 64px);
     padding-top: 64px;
@@ -285,6 +285,7 @@ a {
 
 .turn {
     margin: 0;
+    overflow-wrap: anywhere; /* a pasted URL or ID wraps instead of scrolling sideways */
     animation: turn-in 200ms var(--ease-out);
 }
 
@@ -629,7 +630,7 @@ a {
     }
 
     .conversation {
-        max-height: calc(100dvh - 250px);
+        max-height: max(calc(100dvh - 250px), 160px);
     }
 
     .composer-form {

@@ -1,7 +1,7 @@
 Voice AI Assistant - Product FAQ
 
 Q: What is the Voice AI Pipeline?
-A: The Voice AI Pipeline is a real-time conversational voice AI system that captures audio from your microphone, processes it through noise suppression, detects speech using Voice Activity Detection (VAD), transcribes it using Sarvam Saaras v4 speech-to-text (22 Indian languages plus English, language detected automatically), generates responses using Sarvam-105B Conversations with RAG context, and speaks the response back in the same language using Sarvam Bulbul v4 text-to-speech. The entire loop runs in near real-time.
+A: The Voice AI Pipeline is a real-time conversational voice AI system that captures audio from your microphone, detects speech using Voice Activity Detection (VAD), transcribes it using Sarvam Saaras v4 speech-to-text (22 Indian languages plus English, language detected automatically), generates responses using Sarvam-105B Conversations with RAG context, and speaks the response back using Sarvam Bulbul v4 text-to-speech, in the same language when it's one of the 11 it can speak (otherwise in English). The entire loop runs in near real-time.
 
 Q: What technology stack does it use?
 A: The pipeline uses Python with sounddevice for audio capture, noisereduce for noise suppression, energy-based VAD for speech detection, Sarvam AI for speech-to-text (Saaras v4), the language model (Sarvam-105B Conversations), embeddings (EmbeddingGemma 2) and text-to-speech (Bulbul v4 Flash), and ChromaDB for the RAG knowledge base. The web UI is built with FastAPI and WebSockets.
@@ -25,7 +25,7 @@ Q: How can I add my own knowledge to the system?
 A: Place text files (.txt) or markdown files (.md) in the knowledge/ directory. The RAG service automatically loads, chunks, and indexes all files in this directory at startup. The chunks are embedded using Sarvam's EmbeddingGemma 2 model and stored in ChromaDB for fast similarity search.
 
 Q: Which languages does it support?
-A: It understands speech in 22 Indian languages and English, and replies by voice in 11: Hindi, English, Bengali, Gujarati, Kannada, Marathi, Punjabi, Tamil, Telugu, Malayalam and Odia. It answers in the language you spoke.
+A: It understands speech in 22 Indian languages and English, and replies by voice in 11: Hindi, English, Bengali, Gujarati, Kannada, Marathi, Punjabi, Tamil, Telugu, Malayalam and Odia. It answers in the language you spoke when that's one of these 11, and in English otherwise.
 
 Q: How do I run the application?
 A: First, set up your environment with the setup script or manually create a virtual environment and install dependencies from requirements.txt. Then copy .env.example to .env and fill in your Sarvam API key. Run "python main.py" for the terminal interface, or "python main.py server" for the web UI at http://localhost:8000.

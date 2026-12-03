@@ -256,3 +256,37 @@ class TestIndexingSafety:
         rag = RAGService(api_key="k", persist_dir=persist_dir)
         assert rag.query("anything") == ""
         mock_client_cls.return_value.post.assert_not_called()
+
+
+class TestReindexKeepsTheOldIndex:
+    @patch("src.services.rag.make_client")
+    def test_failed_rebuild_keeps_answering_from_the_old_index(self, mock_client_cls: MagicMock, temp_dirs: tuple[str, str]) -> None:
+        knowledge_dir, persist_dir = temp_dirs
+        mock_client_cls.return_value.post.side_effect = _embeddings_post
+        path = os.path.join(knowledge_dir, "a.txt")
+        with open(path, "w") as f:
+            f.write("Old knowledge. " * 5)
+        rag = RAGService(api_key="k", persist_dir=persist_dir)
+        old_count = rag.load_documents(knowledge_dir)
+
+        with open(path, "w") as f:
+            f.write("New knowledge. " * 5)
+        with patch("chromadb.api.models.Collection.Collection.add", side_effect=RuntimeError("crash")):
+            with pytest.raises(RuntimeError):
+                rag.load_documents(knowledge_dir)
+        assert rag.document_count == old_count
+        assert "Old knowledge" in rag.query("knowledge")
+
+    @patch("src.services.rag.make_client")
+    def test_embeddings_follow_the_response_index_not_its_order(self, mock_client_cls: MagicMock, temp_dirs: tuple[str, str]) -> None:
+        _, persist_dir = temp_dirs
+
+        def reversed_post(path: str, json: dict) -> MagicMock:
+            response = MagicMock()
+            data = [{"index": i, "embedding": [float(i)]} for i, _ in enumerate(json["input"])]
+            response.json.return_value = {"data": list(reversed(data))}
+            return response
+
+        mock_client_cls.return_value.post.side_effect = reversed_post
+        rag = RAGService(api_key="k", persist_dir=persist_dir)
+        assert rag._embed_texts(["a", "b", "c"]) == [[0.0], [1.0], [2.0]]

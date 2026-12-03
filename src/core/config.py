@@ -10,6 +10,12 @@ load_dotenv()
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
+def _float_env(name: str, default: float) -> float:
+    """A number from .env; empty (as .env.example ships it) means the default."""
+    value = (os.getenv(name) or "").strip()
+    return float(value) if value else default
+
+
 def _mic_device() -> str | int | None:
     """MIC_DEVICE from .env: a number is a device index, anything else a name substring."""
     value = (os.getenv("MIC_DEVICE") or "").strip()
@@ -25,7 +31,7 @@ class AppConfig:
     # Pause allowed mid-question before the turn ends; 500 ms cut people off between words.
     silence_hangover_ms: int = 800
     # Calibration knob: laptop mic arrays speak at ~0.006–0.03 RMS, room noise ~0.001.
-    vad_energy_threshold: float = float(os.getenv("VAD_THRESHOLD", "0.008"))
+    vad_energy_threshold: float = _float_env("VAD_THRESHOLD", 0.008)
     min_speech_ms: int = 250
     max_speech_ms: int = 30_000  # Sarvam's REST STT limit: a turn is closed and sent at 30 s
     # Name substring or index from `python -m sounddevice`; empty = Windows default input.

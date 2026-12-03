@@ -88,8 +88,19 @@ def test_reset_action(client: TestClient, pipeline: MagicMock) -> None:
     with client.websocket_connect(WS_URL) as ws:
         _recv(ws)
         ws.send_text(json.dumps({"action": "reset"}))
-        assert _recv(ws)["data"]["info"] == "conversation_reset"
+        msg = _recv(ws)
+    assert msg["data"]["info"] == "conversation_reset"
+    assert msg["state"] == "listening"  # the real state, not "idle"
     pipeline.reset_conversation.assert_called_once()
+    pipeline.stop_audio.assert_called_once()
+
+
+def test_hello_frame_carries_a_mic_error(client: TestClient, pipeline: MagicMock) -> None:
+    pipeline.mic_error = "Couldn't open the microphone."
+    pipeline.state.value = "error"
+    with client.websocket_connect(WS_URL) as ws:
+        msg = _recv(ws)
+    assert msg["state"] == "error" and msg["data"]["error"] == "Couldn't open the microphone."
 
 
 def test_mute_and_unmute_are_broadcast_to_every_tab(client: TestClient, pipeline: MagicMock) -> None:
@@ -121,7 +132,20 @@ def test_interrupt_has_no_direct_reply(client: TestClient, pipeline: MagicMock) 
         ws.send_text(json.dumps({"action": "interrupt"}))
         ws.send_text(json.dumps({"action": "reset"}))
         assert _recv(ws)["data"]["info"] == "conversation_reset"
-    pipeline.interrupt.assert_called_once()
+    pipeline.cancel_turn.assert_called_once()  # before any other tab can start a turn
+    assert pipeline.stop_audio.call_count == 2  # once for the interrupt, once for the reset
+
+
+def test_language_choice_reaches_every_tab(client: TestClient, pipeline: MagicMock) -> None:
+    def choose(language: str | None) -> None:
+        pipeline.voice_language = language
+
+    pipeline.set_voice_language.side_effect = choose
+    with client.websocket_connect(WS_URL) as a, client.websocket_connect(WS_URL) as b:
+        _recv(a), _recv(b)
+        a.send_text(json.dumps({"action": "set_language", "language": "te-IN"}))
+        assert _recv(a)["data"]["voice_language"] == "te-IN"
+        assert _recv(b)["data"]["voice_language"] == "te-IN"
 
 
 def test_set_language(client: TestClient, pipeline: MagicMock) -> None:

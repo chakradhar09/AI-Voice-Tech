@@ -53,7 +53,7 @@ var connected = false;
 var muted = false;
 var pipelineState = "idle";
 var turns = [];             // {role, text, lang}
-var pendingTyped = [];      // {turn, prevText}: typed turns waiting for the server, oldest first
+var pendingTyped = [];      // {turn, prevTiming}: typed turns waiting for the server, oldest first
 var lastUserText = "";
 var errorText = "";         // shown until the next turn starts
 var busyTimer = null;
@@ -401,6 +401,7 @@ function handle(msg) {
         if (Object.keys(data).length === 1) return; // a plain set_language reply
     }
     if (typeof data.muted === "boolean") setMuted(data.muted, true);
+    if (data.info === "hello" && data.voice_language === "auto") restoreSavedLanguage();
 
     // Echoed to every tab; an echo of the current state changes nothing.
     if (data.info === "muted" || data.info === "unmuted") {
@@ -447,7 +448,7 @@ function handle(msg) {
         timing.voice = now;
         showTiming();
     }
-    if (state === "idle" && data.info === "conversation_reset") {
+    if (data.info === "conversation_reset") {
         turns = [];
         pendingTyped = [];
         timing = null;
@@ -473,9 +474,6 @@ function connect() {
         reconnectDelay = 2000;
         if (lost) announce("Reconnected");
         lost = false;
-        var saved = null;
-        try { saved = localStorage.getItem("voiceLanguage"); } catch (_) {}
-        if (oneOf(saved, LANGS, null)) send({ action: "set_language", language: saved });
         render(); // state, mute and language arrive in the server's hello frame
 
     });
@@ -515,16 +513,18 @@ function send(obj) {
 }
 
 /* ── Actions ── */
+// True if the question went out. lastUserText (the "Ask again" target) changes only when the
+// server confirms a question, so a rejected one never becomes the retry.
 function sendText(text) {
     text = text.trim();
-    if (!text) return;
-    if (!send({ action: "send_text", text: text })) return;
+    if (!text) return false;
+    if (!send({ action: "send_text", text: text })) return false;
     errorText = "";
-    pendingTyped.push({ turn: addTurn("user", text, "", true), prevText: lastUserText });
-    lastUserText = text;
+    pendingTyped.push({ turn: addTurn("user", text, "", true), prevTiming: timing });
     timing = { typed: true, start: performance.now() };
     showTiming();
     render();
+    return true;
 }
 
 // Oldest pending typed turn, matched by text when the server says which one.
@@ -542,7 +542,8 @@ function dropRejectedTurn(text) {
     var p = text ? takePending(text) : pendingTyped.pop(); // without text, the newest send was the one refused
     var i = turns.indexOf(p.turn);
     if (i >= 0) turns.splice(i, 1);
-    lastUserText = p.prevText;
+    timing = p.prevTiming; // the refused message never started a clock
+    showTiming();
     renderTurns();
 }
 
@@ -554,6 +555,13 @@ function setMuted(value, quiet) {
     el.micToggle.setAttribute("aria-pressed", String(value));
     if (changed && !quiet) announce(value ? "Mic muted" : "Mic on");
     render();
+}
+
+// The server forgets the reply language when it restarts; this tab remembers it.
+function restoreSavedLanguage() {
+    var saved = null;
+    try { saved = localStorage.getItem("voiceLanguage"); } catch (_) {}
+    if (saved !== "auto" && oneOf(saved, LANGS, null)) send({ action: "set_language", language: saved });
 }
 
 function selectLanguage(value) {
@@ -597,8 +605,7 @@ function showView(moved) {
 /* ── Wiring ── */
 el.chatForm.addEventListener("submit", function (e) {
     e.preventDefault();
-    sendText(el.chatInput.value);
-    el.chatInput.value = "";
+    if (sendText(el.chatInput.value)) el.chatInput.value = "";
 });
 
 document.querySelectorAll(".example").forEach(function (b) {
@@ -630,13 +637,19 @@ radios.forEach(function (r) {
     });
 });
 
-// Keyboard: M toggles the mic when nothing is focused, Escape stops a reply (not while typing).
-// A view heading focused by showView counts as nothing focused.
+// Keyboard: Alt+M toggles the mic (a modifier, so speech input can't trigger it);
+// Escape stops a reply (not while typing).
 document.addEventListener("keydown", function (e) {
-    if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.metaKey || e.ctrlKey) return;
+    if (e.altKey) {
+        if (e.code === "KeyM" && !e.shiftKey) {
+            e.preventDefault();
+            el.micToggle.click();
+        }
+        return;
+    }
+    if (e.target instanceof HTMLInputElement) return;
     if (e.key === "Escape" && (pipelineState === "speaking" || pipelineState === "thinking")) send({ action: "interrupt" });
-    var idle = document.activeElement === document.body || document.activeElement.matches("h1[tabindex]");
-    if (idle && (e.key === "m" || e.key === "M")) el.micToggle.click();
 });
 
 window.addEventListener("hashchange", function () { showView(true); });

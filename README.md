@@ -48,13 +48,15 @@ Live calls on a home connection in India, December 2026:
 | Make the voice (Bulbul v4 Flash) | 0.84 s |
 | **End of question to first sound** | **about 1.7–2 s** |
 
-135 automated tests cover the pipeline, barge-in, the four Sarvam services, the WebSocket API, retrieval and language handling (`pip install -r requirements-dev.txt`, then `pytest`).
+The last row runs from the moment the question is closed (after the 800 ms pause that ends it) to the first sound, including 150 ms of silence the player adds so Windows doesn't clip the first word. The rows are typical values from different turns, so they don't add up exactly.
+
+146 automated tests cover the pipeline, barge-in, the four Sarvam services, the WebSocket API, retrieval and language handling (`pip install -r requirements-dev.txt`, then `pytest`).
 
 ## Design decisions
 
 - **One provider for the whole voice loop.** Speech to text, embeddings, the language model and the voice all come from Sarvam, which is built for Indian languages. That means one key, one bill and one place to check latency.
 - **Speech detection on the raw mic signal.** Per-frame noise reduction was stripping about 85% of speech energy, so it's gone from the audio loop. It's optional now (`NOISE_SUPPRESSION=1`) and runs once per question.
-- **Clicks aren't questions.** A turn needs 250 ms of actual speech, not counting the pause that ends it, so a cough or a keyboard click never reaches speech-to-text. A turn closes at 30 s, so steady noise can't keep one open.
+- **Clicks aren't questions.** A turn needs 250 ms of frames heard as speech, not counting pauses, so a cough or a keyboard click never reaches speech-to-text. A turn closes at 30 s, so steady noise can't keep one open.
 - **Hysteresis and an 800 ms pause.** Quiet syllables keep a question going once it has started, so people aren't cut off mid-sentence.
 - **Echo-aware barge-in.** The bar for interrupting sits at 2.5 times the reply's own echo level, measured only once the echo is audible (the reply starts with padded silence), so it works on headphones and laptop speakers. The opening words of an interruption are kept.
 - **Stop really stops.** Interrupting cancels the turn: a reply still being written never reaches the screen, the speaker or the conversation history, and the next question can start straight away.
@@ -63,7 +65,7 @@ Live calls on a home connection in India, December 2026:
 
 ## Run it
 
-Needs Python 3.11 and a Sarvam API key (https://dashboard.sarvam.ai).
+Needs Python 3.11 and a Sarvam API key (https://dashboard.sarvam.ai). If indexing logs a 404 from `/v2/embeddings`, your Sarvam account may need access to `embeddinggemma-2` enabled; ask Sarvam. The assistant still answers, without your documents.
 
 ```powershell
 python -m venv .venv
@@ -87,7 +89,7 @@ Optional settings in `.env`:
 ## Privacy and security
 
 - The server listens on `127.0.0.1` only. It rejects requests whose Host isn't `127.0.0.1` or `localhost` (DNS rebinding), the WebSocket refuses browser connections from other sites (origin allowlist), and hidden files are never served.
-- Audio, transcripts and replies are sent to Sarvam's API to be processed; nothing else leaves the machine except font files the browser loads from Google Fonts.
+- Sent to Sarvam's API to be processed: your audio, transcripts and replies, and the text of the files in `knowledge/` (all of it when it's indexed, and the matching passages with each question). Don't put anything there you wouldn't send to Sarvam. Nothing else leaves the machine except font files the browser loads from Google Fonts.
 - API keys live in `.env`, which is git-ignored. Never commit it.
 
 ## Project layout

@@ -95,11 +95,17 @@ def test_stop_ends_the_loop_and_cleans_up() -> None:
 def test_missing_microphone_is_reported_not_silent() -> None:
     h = Harness()
     h.audio.start.side_effect = OSError("no such device")
-    with patch("src.core.pipeline.close_clients"):
+    with patch("src.core.pipeline.close_clients") as close:
         h.pipeline.start()
     assert h.pipeline.mic_error == MIC_ERROR
     assert h.states == [PipelineState.ERROR]
     assert h.events[0].data["error"] == MIC_ERROR
+    close.assert_not_called()  # typed questions still need the HTTP clients
+
+    # A typed turn still works, and ends showing the mic error again, not "Listening".
+    h.pipeline.process_text_input(h.pipeline._turn_id, "hello")
+    h.tts.speak.assert_called_once()
+    assert h.states[-1] == PipelineState.ERROR and h.events[-1].data["error"] == MIC_ERROR
 
 
 def test_knowledge_failure_keeps_the_old_index() -> None:
@@ -234,6 +240,16 @@ def test_stop_frees_the_pipeline_while_the_llm_is_still_running() -> None:
     # The stale reply never reached history, the screen or the speaker.
     assert [c.args for c in h.llm.remember.call_args_list] == [("second", "reply")]
     assert all(e.data.get("response") != "stale reply" for e in h.events)
+
+
+def test_cancel_turn_never_touches_the_sound_device() -> None:
+    h = Harness()
+    h.pipeline._state = PipelineState.SPEAKING
+    h.pipeline.cancel_turn()
+    h.tts.stop.assert_not_called()  # the server runs stop_audio() off its event loop
+    assert h.events[-1].data == {"info": "interrupted"}
+    h.pipeline.stop_audio()
+    h.tts.stop.assert_called_once()
 
 
 def test_interrupt_while_thinking_skips_tts() -> None:

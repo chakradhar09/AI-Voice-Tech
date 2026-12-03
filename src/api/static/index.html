@@ -9,7 +9,7 @@
     <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Brygada+1918:ital,wght@0,400;0,500;1,400&family=Martian+Mono:wght@400&family=Noto+Serif+Devanagari:wght@400&family=Noto+Serif+Telugu:wght@400&family=Noto+Serif+Tamil:wght@400&family=Noto+Serif+Kannada:wght@400&family=Noto+Serif+Malayalam:wght@400&family=Noto+Serif+Bengali:wght@400&family=Noto+Serif+Gujarati:wght@400&family=Noto+Serif+Gurmukhi:wght@400&family=Noto+Serif+Oriya:wght@400&display=swap">
     <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Brygada+1918:ital,wght@0,400;0,500;1,400&family=Martian+Mono:wght@400&family=Noto+Serif+Devanagari:wght@400&family=Noto+Serif+Telugu:wght@400&family=Noto+Serif+Tamil:wght@400&family=Noto+Serif+Kannada:wght@400&family=Noto+Serif+Malayalam:wght@400&family=Noto+Serif+Bengali:wght@400&family=Noto+Serif+Gujarati:wght@400&family=Noto+Serif+Gurmukhi:wght@400&family=Noto+Serif+Oriya:wght@400&display=swap"></noscript>
     <!-- Bump ?v= when the file changes so browsers fetch the new copy. -->
-    <link rel="stylesheet" href="/static/styles.css?v=9">
+    <link rel="stylesheet" href="/static/styles.css?v=10">
 </head>
 <body>
     <div class="page">
@@ -85,7 +85,7 @@
 
             <section class="row">
                 <h2 class="row-title">What I know</h2>
-                <p class="row-text">Everything I answer comes from the <em>knowledge</em> folder on that computer. Add .txt or .md files there and restart the voice server to teach me more.</p>
+                <p class="row-text">I look for answers in the <em>knowledge</em> folder on that computer first. Add .txt or .md files there and restart the voice server to teach me more. Their text is sent to Sarvam to be searched.</p>
             </section>
 
             <section class="row">
@@ -113,13 +113,14 @@
                     <span class="visually-hidden">Write a question</span>
                     <input type="text" id="chatInput" placeholder="Or write it down…" maxlength="2000" enterkeyhint="send">
                 </label>
-                <button type="button" class="link-button sc" id="micToggle" aria-pressed="false">Mute mic</button>
+                <button type="submit" class="link-button sc">Send</button>
+                <button type="button" class="link-button sc" id="micToggle" aria-pressed="false" aria-keyshortcuts="Alt+M">Mute mic</button>
             </form>
         </footer>
     </div>
 
     <div class="visually-hidden" id="announcer" aria-live="polite"></div>
 
-    <script src="/static/app.js?v=7" defer></script>
+    <script src="/static/app.js?v=8" defer></script>
 </body>
 </html>

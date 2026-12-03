@@ -27,7 +27,7 @@ Write-Host "Activating virtual environment..." -ForegroundColor Yellow
 
 # Install dependencies
 Write-Host "Installing dependencies..." -ForegroundColor Yellow
-pip install -r requirements.txt
+pip install -r requirements-dev.txt  # the app plus pytest
 
 # Check for .env
 if (-not (Test-Path ".env")) {

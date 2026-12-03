@@ -183,18 +183,17 @@ class VoicePipeline:
                 logger.exception("Couldn't open the microphone")
                 self.mic_error = MIC_ERROR
                 self._emit(PipelineState.ERROR, error=MIC_ERROR)
-                return
+                return  # typed questions still work, so the HTTP clients stay open
             self.mic_error = None
             self._emit(PipelineState.LISTENING)
             self._run_loop()
+            close_clients()
+            self._emit(PipelineState.IDLE)
         except KeyboardInterrupt:
-            pass
+            close_clients()
         finally:
             self._running = False
             self._audio_stream.stop()
-            close_clients()
-            if self.mic_error is None:
-                self._emit(PipelineState.IDLE)
 
     def stop(self) -> None:
         """Signal the loop to exit; start() cleans up on its own thread. Safe from any thread."""
@@ -224,7 +223,7 @@ class VoicePipeline:
             logger.exception("Turn failed")
             if self._current(turn):
                 self._emit(PipelineState.ERROR, error=_error_message(exc))
-                self._emit(PipelineState.LISTENING)
+                self._ready()
         finally:
             with self._turn_guard:
                 if self._active_turn == turn:
@@ -291,6 +290,13 @@ class VoicePipeline:
                 if segment is None or not self._start_turn(self._process_segment, segment):
                     self._back_to_listening()
 
+    def _ready(self, **data: object) -> None:
+        """End of a turn: back to Listening, or keep showing the mic error if the mic never opened."""
+        if self.mic_error:
+            self._emit(PipelineState.ERROR, error=self.mic_error)
+        else:
+            self._emit(PipelineState.LISTENING, **data)
+
     def _back_to_listening(self) -> None:
         """Speech started but became no turn (too short, muted, busy): leave "Hearing you"."""
         if self._state == PipelineState.PROCESSING_AUDIO:
@@ -298,7 +304,7 @@ class VoicePipeline:
 
     def _process_segment(self, turn: int, segment: SpeechSegment) -> None:
         if self._stt is None:
-            self._emit(PipelineState.LISTENING)
+            self._ready()
             return
 
         self._emit(PipelineState.TRANSCRIBING, duration_ms=segment.duration_ms)
@@ -310,7 +316,7 @@ class VoicePipeline:
             return
         text = transcript.text
         if not text:
-            self._emit(PipelineState.LISTENING)
+            self._ready()
             return
 
         # Saaras may detect a language Bulbul can't speak (e.g. Urdu); the reply then uses English.
@@ -348,7 +354,7 @@ class VoicePipeline:
 
         if self._llm is None:
             if self._current(turn):
-                self._emit(PipelineState.LISTENING, transcript=text)
+                self._ready(transcript=text)
             return
         if not self._current(turn):
             return
@@ -367,7 +373,7 @@ class VoicePipeline:
             self._tts.speak(response, language=reply_language, cancelled=lambda: not self._current(turn))
 
         if self._current(turn):
-            self._emit(PipelineState.LISTENING)
+            self._ready()
 
     # ── Controls ──
 
@@ -391,22 +397,29 @@ class VoicePipeline:
     def unmute(self) -> None:
         self._muted = False
 
-    def _cancel_turn(self) -> None:
+    def cancel_turn(self) -> None:
+        """Cancel the current turn without touching the sound device (cheap, never blocks).
+        A cancelled reply that hasn't started playing never will; call stop_audio() to cut
+        one that is playing."""
+        busy = self._state in (PipelineState.TRANSCRIBING, PipelineState.THINKING, PipelineState.SPEAKING)
         with self._turn_guard:
             self._turn_id += 1
+        if busy:
+            self._ready(info="interrupted")
+
+    def stop_audio(self) -> None:
+        """Cut playback now. sd.stop() can block for a moment, so servers call it off their event loop."""
         if self._tts:
             self._tts.stop()
 
     def interrupt(self) -> None:
         """Stop the reply and drop pending work. A new turn can start right away."""
-        self._cancel_turn()
-        self._emit(PipelineState.LISTENING, info="interrupted")
+        self.cancel_turn()
+        self.stop_audio()
 
     def reset_conversation(self) -> None:
-        """Forget the conversation. A turn in flight is cancelled so its reply can't come back."""
-        busy = self._state in (PipelineState.TRANSCRIBING, PipelineState.THINKING, PipelineState.SPEAKING)
-        self._cancel_turn()
+        """Forget the conversation. A turn in flight is cancelled so its reply can't come back.
+        Call stop_audio() as well to cut a reply that is playing."""
+        self.cancel_turn()
         if self._llm:
             self._llm.reset()
-        if busy:
-            self._emit(PipelineState.LISTENING, info="interrupted")

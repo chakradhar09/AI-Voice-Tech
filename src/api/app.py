@@ -137,11 +137,14 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
 
     try:
         # Everything the page needs on (re)connect, in one frame.
-        await reply({
+        hello: dict[str, object] = {
             "info": "hello",
             "muted": pipeline.muted if pipeline else False,
             "voice_language": (pipeline.voice_language if pipeline else None) or "auto",
-        })
+        }
+        if pipeline and pipeline.mic_error:
+            hello["error"] = pipeline.mic_error  # emitted before this tab connected
+        await reply(hello)
 
         while True:
             try:
@@ -160,7 +163,8 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
 
             if action == "reset":
                 pipeline.reset_conversation()
-                await websocket.send_text(_frame("idle", {"info": "conversation_reset"}))
+                await reply({"info": "conversation_reset"})
+                await asyncio.to_thread(pipeline.stop_audio)
 
             elif action in ("mute", "unmute"):
                 if action == "mute":
@@ -185,12 +189,17 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 choice = msg.get("language")
                 if isinstance(choice, str) and (choice == "auto" or choice in TTS_LANGUAGES):
                     pipeline.set_voice_language(None if choice == "auto" else choice)
-                await reply({"voice_language": pipeline.voice_language or "auto"})
+                    # One setting for the whole server, so every tab shows it.
+                    await _broadcast(_frame(_state(), {"voice_language": pipeline.voice_language or "auto"}))
+                else:
+                    await reply({"voice_language": pipeline.voice_language or "auto"})
 
             elif action == "interrupt":
-                # The pipeline broadcasts LISTENING (info: interrupted) itself; stopping the
-                # sound device can block for a moment, so keep it off the event loop.
-                await asyncio.to_thread(pipeline.interrupt)
+                # Cancel here, before another tab can start a turn, so Stop hits the turn the
+                # user saw. The pipeline broadcasts LISTENING (info: interrupted) itself.
+                # Stopping the sound device can block for a moment, so that runs off the loop.
+                pipeline.cancel_turn()
+                await asyncio.to_thread(pipeline.stop_audio)
     except WebSocketDisconnect:
         pass
     finally:

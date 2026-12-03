@@ -19,6 +19,12 @@ def test_env_example_holds_no_real_secrets() -> None:
         assert not (looks_secret and len(value) > 24 and " " not in value), f"{name} looks like a real secret"
 
 
+@pytest.mark.parametrize(("raw", "expected"), [("", 0.008), ("  ", 0.008), ("0.02", 0.02)])
+def test_empty_threshold_uses_the_default(monkeypatch: pytest.MonkeyPatch, raw: str, expected: float) -> None:
+    monkeypatch.setenv("VAD_THRESHOLD", raw)  # .env.example ships VAD_THRESHOLD= empty
+    assert config_module._float_env("VAD_THRESHOLD", 0.008) == expected
+
+
 @pytest.mark.parametrize(("raw", "expected"), [("3", 3), (" 12 ", 12), ("Microphone Array (2- Realtek(R)", "Microphone Array (2- Realtek(R)"), ("", None)])
 def test_mic_device_index_or_name(monkeypatch: pytest.MonkeyPatch, raw: str, expected: object) -> None:
     monkeypatch.setenv("MIC_DEVICE", raw)

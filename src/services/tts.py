@@ -86,7 +86,7 @@ class TTSService:
                 if self._stop_flag.is_set() or cancelled():
                     return
                 sd.play(data, samplerate=sr, latency="high")
-                if self._stop_flag.is_set():  # stop() landed between the check and play()
+                if self._stop_flag.is_set() or cancelled():  # stop() or a cancel landed after the check
                     sd.stop()
                 sd.wait()
             finally:

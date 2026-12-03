@@ -54,3 +54,16 @@ def test_reset_clears_everything() -> None:
     assert detector.fired
     detector.reset()
     assert not detector.fired and detector.opening_frames() == []
+
+
+def test_syllable_peaks_in_the_reply_never_fire() -> None:
+    # Speech echo is bursty: quiet gaps between syllables, peaks 3x the gaps.
+    pattern = [0.006, 0.006, 0.018, 0.018, 0.018, 0.006]
+    _, fired = _feed([0.001] * 5 + pattern * 20)
+    assert fired == []
+
+
+def test_reply_getting_louder_raises_the_bar() -> None:
+    # The reply's echo steps up in short bursts; each burst joins the echo, so none fires.
+    _, fired = _feed([0.01] * 12 + ([0.03] * 3 + [0.01] * 2) * 12 + [0.03] * 10)
+    assert fired == []

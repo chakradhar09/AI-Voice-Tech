@@ -23,6 +23,7 @@ class SpeechSegmentAccumulator:
     max_speech_ms: int = 30_000  # Sarvam's REST STT limit; also caps memory if noise keeps a turn open
     _frames: list[np.ndarray] = field(default_factory=list)
     _speech_end: int = 0  # frames up to and including the last speech frame
+    _speech_frames: int = 0  # frames classified as speech (pauses inside the question excluded)
     _speech_started_at: float | None = None
     _last_speech_at: float | None = None
 
@@ -37,7 +38,9 @@ class SpeechSegmentAccumulator:
             self._last_speech_at = frame.captured_at
             self._frames.append(frame.samples)
             self._speech_end = len(self._frames)
-            if (frame.captured_at - self._speech_started_at) * 1000 >= self.max_speech_ms:
+            self._speech_frames += 1
+            frame_ms = len(frame.samples) / self.sample_rate * 1000
+            if round((frame.captured_at - self._speech_started_at) * 1000 + frame_ms) >= self.max_speech_ms:
                 return self._finish()
             return None
 
@@ -55,16 +58,17 @@ class SpeechSegmentAccumulator:
     def _finish(self) -> SpeechSegment | None:
         """Close the segment; None if the speech itself was too short (a click, a cough)."""
         frames, end = self._frames[: self._speech_end], self._last_speech_at
-        started = self._speech_started_at
+        started, speech_frames = self._speech_started_at, self._speech_frames
         frame_ms = len(frames[-1]) / self.sample_rate * 1000 if frames else 0.0
         self._frames = []
         self._speech_end = 0
+        self._speech_frames = 0
         self._speech_started_at = None
         self._last_speech_at = None
         if not frames or started is None or end is None:
             return None
-        # Measured from first to last speech frame: trailing pause frames don't count.
-        if (end - started) * 1000 + frame_ms < self.min_speech_ms:
+        # Speech actually heard, not the span: two clicks 240 ms apart are still 60 ms of speech.
+        if speech_frames * frame_ms < self.min_speech_ms:
             return None
         return SpeechSegment(
             samples=np.concatenate(frames),

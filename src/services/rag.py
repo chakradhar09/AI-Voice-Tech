@@ -104,16 +104,25 @@ class RAGService:
         embeddings = self._embed_texts([DOCUMENT_PREFIX + chunk for chunk in all_chunks])
         ids = [f"chunk_{i}" for i in range(len(all_chunks))]
 
+        # Build the new index beside the old one and swap only when it's complete, so a failure
+        # here leaves the old index answering questions.
         name = self._collection.name
+        staging = f"{name}-next"
+        self._drop(staging)  # left over from a crash mid-swap
+        fresh = self._chroma_client.create_collection(name=staging, metadata={"hnsw:space": "cosine"})
+        fresh.add(ids=ids, embeddings=embeddings, documents=all_chunks, metadatas=all_metadatas)
         self._chroma_client.delete_collection(name)
-        self._count = 0
-        self._collection = self._chroma_client.create_collection(name=name, metadata={"hnsw:space": "cosine"})
-        self._collection.add(ids=ids, embeddings=embeddings, documents=all_chunks, metadatas=all_metadatas)
-        # The hash goes on last: if add() fails, the next start sees no hash and re-indexes.
+        # The hash goes on last, with the rename: a crash before it means the next start re-indexes.
         # (Chroma keeps the cosine setting in the collection config, so it survives this.)
-        self._collection.modify(metadata={"content_hash": content_hash})
-        self._count = len(all_chunks)
+        fresh.modify(name=name, metadata={"content_hash": content_hash})
+        self._collection, self._count = fresh, len(all_chunks)
         return self._count
+
+    def _drop(self, name: str) -> None:
+        try:
+            self._chroma_client.delete_collection(name)
+        except ValueError:
+            pass  # not there
 
     def query(self, text: str) -> str:
         """Query the knowledge base and return combined context string."""

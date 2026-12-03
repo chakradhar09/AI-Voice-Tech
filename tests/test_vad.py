@@ -113,8 +113,18 @@ class TestSpeechSegmentAccumulator:
         acc = SpeechSegmentAccumulator(sample_rate=16_000, silence_hangover_ms=800, min_speech_ms=50, max_speech_ms=3000)
         segments = [acc.push(self._make_frame(0.01, i * 0.03), has_speech=True) for i in range(200)]
         closed = [s for s in segments if s is not None]
-        assert closed and closed[0].duration_ms == pytest.approx(3030)
-        assert segments.index(closed[0]) == 100
+        assert closed and closed[0].duration_ms == pytest.approx(3000)  # never over the cap
+        assert segments.index(closed[0]) == 99
+
+    def test_two_clicks_are_not_a_question(self) -> None:
+        # 240 ms apart: the span passes 250 ms, but only 60 ms was heard as speech.
+        acc = SpeechSegmentAccumulator(sample_rate=16_000, silence_hangover_ms=800, min_speech_ms=250)
+        acc.push(self._make_frame(0.2, 0.0), has_speech=True)
+        for i in range(1, 8):
+            acc.push(self._make_frame(0.0, i * 0.03), has_speech=False)
+        acc.push(self._make_frame(0.2, 0.24), has_speech=True)
+        results = [acc.push(self._make_frame(0.0, 0.24 + i * 0.03), has_speech=False) for i in range(1, 30)]
+        assert results == [None] * 29 and not acc.active
 
     def test_flush_returns_segment(self) -> None:
         acc = SpeechSegmentAccumulator(
