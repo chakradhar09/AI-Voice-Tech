@@ -4,13 +4,9 @@ A voice assistant for businesses in India. Customers ask questions out loud in t
 
 It understands speech in 22 Indian languages and English, detects which one was spoken, and replies by voice in 11 of them.
 
-![Demo: a Telugu question answered in Telugu, the timings, then the reply-language setting](docs/demo.gif)
+![Demo: the headline cycles through eight Indian scripts, a Telugu question is answered in Telugu, a typed question is answered from the knowledge files, then the 11 languages it speaks light up in their own scripts](docs/demo.gif)
 
-*Recorded live from the running app: a Telugu question, the reply set large while the red ink line speaks, the timings, and the reply-language setting. [Watch the 4K version with sound](docs/demo.mp4).*
-
-![The Talk screen: a Hindi question, the reply set large, and the red ink line that shows it is speaking](docs/letter-ui.jpg)
-
-*The Talk screen. A Hindi question with the reply language fixed to English in Settings. The red line under the reply is the voice: it draws in red while the assistant speaks and in black while it hears you.*
+*The app parts are recorded live from the running app: a Telugu question with its language detected automatically, the reply set large while the red ink line speaks, the timings, and a typed question answered from the knowledge files. The opening and the language grid are motion graphics made in the app's own page and type. [Watch the 4K version with sound](docs/demo.mp4).*
 
 ## What it does
 
