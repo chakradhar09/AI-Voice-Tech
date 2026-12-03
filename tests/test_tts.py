@@ -1,84 +1,96 @@
-from unittest.mock import MagicMock, patch, PropertyMock
-import threading
+import base64
+from unittest.mock import MagicMock, patch
 
-import pytest
+from io import BytesIO
+
+import numpy as np
+import soundfile as sf
 
 from src.services.tts import TTSService
 
 
+def _wav() -> bytes:
+    buf = BytesIO()
+    sf.write(buf, np.zeros(1600, dtype=np.float32), 16_000, format="WAV")
+    return buf.getvalue()
+
+
+def _audio_response(audio: bytes = b"wav-bytes") -> MagicMock:
+    response = MagicMock()
+    response.json.return_value = {"request_id": "r1", "audios": [base64.b64encode(audio).decode()]}
+    return response
+
+
+@patch("src.services.tts.make_client")
 class TestTTSService:
-    @patch("src.services.tts.ElevenLabs")
-    def test_init(self, mock_elevenlabs_cls: MagicMock) -> None:
-        tts = TTSService(api_key="test-key", voice_id="voice123")
+    def test_init(self, mock_make_client: MagicMock) -> None:
+        assert TTSService(api_key="k").is_playing is False
+
+    def test_speak_empty_text_noop(self, mock_make_client: MagicMock) -> None:
+        TTSService(api_key="k").speak("")
+        mock_make_client.return_value.post.assert_not_called()
+
+    def test_speak_whitespace_noop(self, mock_make_client: MagicMock) -> None:
+        TTSService(api_key="k").speak("   ")
+        mock_make_client.return_value.post.assert_not_called()
+
+    def test_cancelled_turn_never_plays(self, mock_make_client: MagicMock) -> None:
+        mock_make_client.return_value.post.return_value = _audio_response(_wav())
+        tts = TTSService(api_key="k")
+        with patch("src.services.tts.sd") as sd:
+            tts.speak("Hello", cancelled=lambda: True)  # interrupted while the voice was generated
+        sd.play.assert_not_called()
+
+    def test_stop_before_playback_skips_it(self, mock_make_client: MagicMock) -> None:
+        tts = TTSService(api_key="k")
+        with patch("src.services.tts.sd") as sd:
+            tts._stop_flag.set()  # stop() landed after synthesis, before play
+            tts._play_audio_bytes(_wav(), lambda: False)
+        sd.play.assert_not_called()
         assert tts.is_playing is False
 
-    @patch("src.services.tts.ElevenLabs")
-    def test_speak_empty_text_noop(self, mock_elevenlabs_cls: MagicMock) -> None:
-        mock_client = MagicMock()
-        mock_elevenlabs_cls.return_value = mock_client
+    def test_plays_padded_audio_and_resets_state(self, mock_make_client: MagicMock) -> None:
+        mock_make_client.return_value.post.return_value = _audio_response(_wav())
+        tts = TTSService(api_key="k")
+        with patch("src.services.tts.sd") as sd:
+            tts.speak("Hello")
+        sd.play.assert_called_once()
+        assert len(sd.play.call_args.args[0]) == 1600 + int(16_000 * 0.5)  # 150 ms lead + 350 ms tail
+        assert tts.is_playing is False
 
-        tts = TTSService(api_key="test-key")
-        tts.speak("")
-        mock_client.text_to_speech.convert.assert_not_called()
+    def test_speak_plays_decoded_audio(self, mock_make_client: MagicMock) -> None:
+        client = mock_make_client.return_value
+        client.post.return_value = _audio_response(b"abc")
+        tts = TTSService(api_key="k", speaker="simran_en_customer")
 
-    @patch("src.services.tts.ElevenLabs")
-    def test_speak_whitespace_noop(self, mock_elevenlabs_cls: MagicMock) -> None:
-        mock_client = MagicMock()
-        mock_elevenlabs_cls.return_value = mock_client
+        with patch.object(tts, "_play_audio_bytes") as play:
+            tts.speak("Hello world", language="te-IN")
 
-        tts = TTSService(api_key="test-key")
-        tts.speak("   ")
-        mock_client.text_to_speech.convert.assert_not_called()
+        assert play.call_args.args[0] == b"abc"
+        assert client.post.call_args.args[0] == "/text-to-speech"
+        assert client.post.call_args.kwargs["json"] == {
+            "text": "Hello world",
+            "language_code": "te-IN",
+            "model": "bulbul:v4-flash",
+            "speaker": "simran_en_customer",
+        }
 
-    @patch("src.services.tts.ElevenLabs")
-    def test_stop_sets_flag(self, mock_elevenlabs_cls: MagicMock) -> None:
-        tts = TTSService(api_key="test-key")
-        tts.stop()
-        assert tts._stop_flag.is_set()
+    def test_unsupported_language_falls_back(self, mock_make_client: MagicMock) -> None:
+        client = mock_make_client.return_value
+        client.post.return_value = _audio_response()
+        tts = TTSService(api_key="k")
 
-    @patch("src.services.tts.ElevenLabs")
-    def test_speak_calls_api(self, mock_elevenlabs_cls: MagicMock) -> None:
-        mock_client = MagicMock()
-        mock_elevenlabs_cls.return_value = mock_client
-        mock_client.text_to_speech.convert.return_value = iter([b"fake_audio"])
-
-        tts = TTSService(api_key="test-key")
-
-        # Mock the playback to avoid actual audio
         with patch.object(tts, "_play_audio_bytes"):
-            tts.speak("Hello world")
-        mock_client.text_to_speech.convert.assert_called_once()
+            tts.speak("Hello", language="ur-IN")  # Saaras detects Urdu; Bulbul can't speak it
+            tts.speak("Hello", language=None)
 
-    @patch("src.services.tts.ElevenLabs")
-    def test_speak_async_returns_thread(self, mock_elevenlabs_cls: MagicMock) -> None:
-        mock_client = MagicMock()
-        mock_elevenlabs_cls.return_value = mock_client
-        mock_client.text_to_speech.convert.return_value = iter([b"data"])
+        for call in client.post.call_args_list:
+            assert call.kwargs["json"]["language_code"] == "en-IN"
+            assert "speaker" not in call.kwargs["json"]
 
-        tts = TTSService(api_key="test-key")
-        with patch.object(tts, "_play_audio_bytes"):
-            thread = tts.speak_async("test")
-        assert isinstance(thread, threading.Thread)
-        thread.join(timeout=2.0)
-
-    @patch("src.services.tts.ElevenLabs")
-    def test_speak_stopped_early(self, mock_elevenlabs_cls: MagicMock) -> None:
-        mock_client = MagicMock()
-        mock_elevenlabs_cls.return_value = mock_client
-        mock_client.text_to_speech.convert.return_value = iter([b"data"])
-
-        tts = TTSService(api_key="test-key")
-        tts.stop()  # Set stop flag before speak
-        tts.speak("Hello")
-        # Should not attempt playback since stop flag is set
-
-    @patch("src.services.tts.ElevenLabs")
-    def test_generate_audio_chunks(self, mock_elevenlabs_cls: MagicMock) -> None:
-        mock_client = MagicMock()
-        mock_elevenlabs_cls.return_value = mock_client
-        mock_client.text_to_speech.convert.return_value = iter([b"chunk1", b"chunk2"])
-
-        tts = TTSService(api_key="test-key")
-        chunks = list(tts._generate_audio_chunks("Hello"))
-        assert chunks == [b"chunk1", b"chunk2"]
-
+    def test_empty_audio_not_played(self, mock_make_client: MagicMock) -> None:
+        mock_make_client.return_value.post.return_value.json.return_value = {"audios": []}
+        tts = TTSService(api_key="k")
+        with patch.object(tts, "_play_audio_bytes") as play:
+            tts.speak("Hello")
+        play.assert_not_called()

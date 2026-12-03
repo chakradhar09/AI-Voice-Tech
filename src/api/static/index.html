@@ -3,153 +3,128 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Voice AI Pipeline</title>
-    <link rel="stylesheet" href="/static/styles.css">
+    <title>Voice AI Tech</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Brygada+1918:ital,wght@0,400;0,500;1,400&family=Martian+Mono:wght@400&family=Noto+Serif+Devanagari:wght@400&family=Noto+Serif+Telugu:wght@400&family=Noto+Serif+Tamil:wght@400&family=Noto+Serif+Kannada:wght@400&family=Noto+Serif+Malayalam:wght@400&family=Noto+Serif+Bengali:wght@400&family=Noto+Serif+Gujarati:wght@400&family=Noto+Serif+Gurmukhi:wght@400&family=Noto+Serif+Oriya:wght@400&display=swap">
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Brygada+1918:ital,wght@0,400;0,500;1,400&family=Martian+Mono:wght@400&family=Noto+Serif+Devanagari:wght@400&family=Noto+Serif+Telugu:wght@400&family=Noto+Serif+Tamil:wght@400&family=Noto+Serif+Kannada:wght@400&family=Noto+Serif+Malayalam:wght@400&family=Noto+Serif+Bengali:wght@400&family=Noto+Serif+Gujarati:wght@400&family=Noto+Serif+Gurmukhi:wght@400&family=Noto+Serif+Oriya:wght@400&display=swap"></noscript>
+    <!-- Bump ?v= when the file changes so browsers fetch the new copy. -->
+    <link rel="stylesheet" href="/static/styles.css?v=14">
 </head>
 <body>
-    <div class="ambient ambient-left"></div>
-    <div class="ambient ambient-right"></div>
+    <div class="page">
+        <header class="masthead">
+            <a class="wordmark" href="#talk">Voice AI Tech</a>
+            <nav class="nav" aria-label="Main">
+                <a class="sc" href="#developer" data-view-link="developer">Developer</a>
+                <a class="sc" href="#settings" data-view-link="settings">Settings</a>
+            </nav>
+        </header>
 
-    <main class="shell">
-        <section class="hero panel panel-hero">
-            <div class="eyebrow-row">
-                <span class="eyebrow">Realtime Voice Stack</span>
-                <span class="connection-pill disconnected" id="connectionPill">
-                    <span class="connection-dot" id="connDot"></span>
-                    <span id="connLabel">Disconnected</span>
-                </span>
+        <!-- Talk -->
+        <main class="view view-talk" data-view="talk">
+            <section class="welcome" id="welcome" aria-labelledby="welcomeTitle">
+                <h1 id="welcomeTitle" class="welcome-title" tabindex="-1">Say something,<br>in any language.</h1>
+                <ul class="examples" aria-label="Try one of these">
+                    <li><button type="button" class="example" data-text="ఈ సిస్టమ్ ఎలా పనిచేస్తుంది?"><span lang="te">“ఈ సిస్టమ్ ఎలా పనిచేస్తుంది?”</span><span class="sc muted">Telugu</span></button></li>
+                    <li><button type="button" class="example" data-text="बार्ज-इन क्या है?"><span lang="hi">“बार्ज-इन क्या है?”</span><span class="sc muted">Hindi</span></button></li>
+                    <li><button type="button" class="example" data-text="நீங்கள் எந்த மொழிகளைப் புரிந்துகொள்வீர்கள்?"><span lang="ta">“நீங்கள் எந்த மொழிகளைப் புரிந்துகொள்வீர்கள்?”</span><span class="sc muted">Tamil</span></button></li>
+                    <li><button type="button" class="example" data-text="How do I add my own documents?"><span lang="en">“How do I add my own documents?”</span><span class="sc muted">English</span></button></li>
+                </ul>
+            </section>
+
+            <section class="conversation" id="conversation" aria-label="Conversation" hidden>
+                <ol class="turns" id="turns"></ol>
+            </section>
+
+            <div class="voice">
+                <canvas class="ink" id="ink" aria-hidden="true"></canvas>
+                <div class="status-row">
+                    <p class="sc status" id="status">Connecting</p>
+                    <button type="button" class="link-button sc" id="stopButton" hidden>Stop</button>
+                    <button type="button" class="link-button sc" id="retryButton" hidden>Ask again</button>
+                    <button type="button" class="link-button sc" id="reconnectButton" hidden>Reconnect now</button>
+                    <button type="button" class="link-button sc muted" id="detailsButton" aria-expanded="false" aria-controls="details" hidden></button>
+                </div>
+                <dl class="details" id="details" hidden></dl>
             </div>
+        </main>
 
-            <div class="hero-grid">
-                <div>
-                    <h1>Voice AI Control Room</h1>
-                    <p class="hero-copy">
-                        A live operator view for microphone capture, transcription, retrieval, reasoning, and speech output.
-                    </p>
+        <!-- Settings -->
+        <main class="view view-settings" data-view="settings" hidden>
+            <h1 class="page-title" tabindex="-1">Settings</h1>
+
+            <fieldset class="row">
+                <legend class="visually-hidden">Reply language</legend>
+                <div class="row-label" aria-hidden="true">
+                    <p class="row-title">Reply in</p>
+                    <p class="row-help">I understand 22 Indian languages and English. I speak these 11.</p>
                 </div>
-
-                <div class="hero-metrics">
-                    <article class="metric-card">
-                        <span class="metric-label">Pipeline State</span>
-                        <strong class="metric-value" id="heroState">Idle</strong>
-                    </article>
-                    <article class="metric-card">
-                        <span class="metric-label">System Health</span>
-                        <strong class="metric-value" id="healthValue">Checking</strong>
-                    </article>
-                </div>
-            </div>
-        </section>
-
-        <section class="dashboard-grid">
-            <!-- Mic controls + status -->
-            <article class="panel mic-panel" id="micPanel">
-                <div class="mic-inner">
-                    <div class="mic-ring" id="micRing">
-                        <button class="mic-button" id="micToggle" type="button" aria-label="Toggle microphone">
-                            <svg class="mic-svg" id="micSvg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
-                                <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
-                                <line x1="12" y1="19" x2="12" y2="23"/>
-                                <line x1="8" y1="23" x2="16" y2="23"/>
-                            </svg>
-                            <svg class="mic-svg mic-svg-muted" id="micSvgMuted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;">
-                                <line x1="1" y1="1" x2="23" y2="23"/>
-                                <path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/>
-                                <path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2c0 .76-.13 1.49-.35 2.17"/>
-                                <line x1="12" y1="19" x2="12" y2="23"/>
-                                <line x1="8" y1="23" x2="16" y2="23"/>
-                            </svg>
-                        </button>
-                    </div>
-
-                    <div class="mic-info">
-                        <p class="section-kicker">Microphone</p>
-                        <h2 id="micStatusLabel">Active</h2>
-                        <p class="mic-hint" id="micHint">Server mic is streaming. Click the button to mute.</p>
-                    </div>
-
-                    <div class="level-meter" aria-label="Audio level">
-                        <div class="level-bar" id="levelBar"></div>
-                    </div>
-
-                    <!-- Interrupt button -->
-                    <button class="interrupt-button" id="interruptBtn" type="button" style="display:none;" aria-label="Interrupt response">
-                        <svg viewBox="0 0 24 24" fill="currentColor" width="22" height="22">
-                            <rect x="4" y="4" width="16" height="16" rx="2"/>
-                        </svg>
-                        <span id="interruptLabel">Interrupt</span>
-                    </button>
-                </div>
-            </article>
-
-            <!-- Status card -->
-            <article class="panel status-panel" id="statusCard" data-state="idle">
-                <div class="status-ring">
-                    <div class="status-icon" id="statusIcon">○</div>
-                </div>
-                <div class="status-content">
-                    <p class="section-kicker">Current Stage</p>
-                    <h2 id="statusLabel">Idle</h2>
-                    <p class="status-detail" id="statusDetail">Waiting for live voice input from the host machine.</p>
-                </div>
-            </article>
-
-            <!-- Chat panel (full-width) -->
-            <article class="panel chat-panel">
-                <div class="panel-header">
-                    <div>
-                        <p class="section-kicker">Conversation</p>
-                        <h2>Chat</h2>
-                    </div>
-                    <button class="ghost-button" id="resetButton" type="button">Clear chat</button>
-                </div>
-
-                <div class="chat-feed" id="chatFeed">
-                    <div class="empty-state" id="emptyState">
-                        <div class="empty-icon">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="42" height="42">
-                                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-                            </svg>
-                        </div>
-                        <p>No messages yet</p>
-                        <span>Speak into the microphone or type below to start a conversation.</span>
+                <div class="languages">
+                    <label class="lang lang-auto"><input type="radio" name="voiceLanguage" value="auto"><span class="opt">whatever language you speak</span><span class="sc muted">default</span></label>
+                    <div class="lang-list">
+                        <label class="lang"><input type="radio" name="voiceLanguage" value="hi-IN"><span class="opt" lang="hi">हिन्दी</span><span class="sc muted">Hindi</span></label>
+                        <label class="lang"><input type="radio" name="voiceLanguage" value="te-IN"><span class="opt" lang="te">తెలుగు</span><span class="sc muted">Telugu</span></label>
+                        <label class="lang"><input type="radio" name="voiceLanguage" value="ta-IN"><span class="opt" lang="ta">தமிழ்</span><span class="sc muted">Tamil</span></label>
+                        <label class="lang"><input type="radio" name="voiceLanguage" value="kn-IN"><span class="opt" lang="kn">ಕನ್ನಡ</span><span class="sc muted">Kannada</span></label>
+                        <label class="lang"><input type="radio" name="voiceLanguage" value="ml-IN"><span class="opt" lang="ml">മലയാളം</span><span class="sc muted">Malayalam</span></label>
+                        <label class="lang"><input type="radio" name="voiceLanguage" value="mr-IN"><span class="opt" lang="mr">मराठी</span><span class="sc muted">Marathi</span></label>
+                        <label class="lang"><input type="radio" name="voiceLanguage" value="bn-IN"><span class="opt" lang="bn">বাংলা</span><span class="sc muted">Bengali</span></label>
+                        <label class="lang"><input type="radio" name="voiceLanguage" value="gu-IN"><span class="opt" lang="gu">ગુજરાતી</span><span class="sc muted">Gujarati</span></label>
+                        <label class="lang"><input type="radio" name="voiceLanguage" value="pa-IN"><span class="opt" lang="pa">ਪੰਜਾਬੀ</span><span class="sc muted">Punjabi</span></label>
+                        <label class="lang"><input type="radio" name="voiceLanguage" value="od-IN"><span class="opt" lang="or">ଓଡ଼ିଆ</span><span class="sc muted">Odia</span></label>
+                        <label class="lang"><input type="radio" name="voiceLanguage" value="en-IN"><span class="opt" lang="en">English</span></label>
                     </div>
                 </div>
+            </fieldset>
 
-                <!-- Typing / thinking indicator -->
-                <div class="typing-indicator" id="typingIndicator" style="display:none;">
-                    <span class="typing-dot"></span>
-                    <span class="typing-dot"></span>
-                    <span class="typing-dot"></span>
-                    <span class="typing-text" id="typingText">Thinking</span>
-                </div>
+            <section class="row">
+                <h2 class="row-title">Microphone</h2>
+                <p class="row-text">I listen through the mic on the computer that runs the voice server. This browser’s mic isn’t used.</p>
+            </section>
 
-                <!-- Chat composer -->
-                <form class="chat-composer" id="chatForm" autocomplete="off">
-                    <input type="text" class="chat-input" id="chatInput" placeholder="Type a message..." aria-label="Message input" maxlength="500">
-                    <button type="submit" class="send-button" id="sendButton" aria-label="Send message">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="20" height="20">
-                            <line x1="22" y1="2" x2="11" y2="13"/>
-                            <polygon points="22 2 15 22 11 13 2 9 22 2"/>
-                        </svg>
-                    </button>
-                </form>
-            </article>
+            <section class="row">
+                <h2 class="row-title">What I know</h2>
+                <p class="row-text">I look for answers in the <em>knowledge</em> folder on that computer first. Add .txt or .md files there and restart the voice server to teach me more. Their text is sent to Sarvam to be searched.</p>
+            </section>
 
-            <!-- Timeline -->
-            <article class="panel timeline-panel">
-                <div class="panel-header">
-                    <div>
-                        <p class="section-kicker">Pipeline Telemetry</p>
-                        <h2>Recent Events</h2>
-                    </div>
-                </div>
-                <div class="timeline" id="timeline"></div>
-            </article>
-        </section>
-    </main>
+            <section class="row">
+                <h2 class="row-title">Conversation</h2>
+                <p class="row-text">I remember the last few turns so follow-up questions make sense. <button type="button" class="link-button inline" id="resetButton">Forget this conversation</button></p>
+            </section>
+        </main>
 
-    <script src="/static/app.js" defer></script>
+        <!-- Developer -->
+        <main class="view view-developer" data-view="developer" hidden>
+            <h1 class="page-title" tabindex="-1">Developer</h1>
+            <section class="row">
+                <h2 class="row-title">Right now</h2>
+                <p class="row-text"><span id="devState">Connecting</span> · <span id="devHealth" class="muted">checking health</span></p>
+            </section>
+            <section class="row">
+                <h2 class="row-title">Event log</h2>
+                <ol class="events" id="events"></ol>
+            </section>
+        </main>
+
+        <footer class="composer">
+            <form class="composer-form" id="chatForm" autocomplete="off">
+                <label class="composer-field">
+                    <span class="visually-hidden">Write a question</span>
+                    <textarea id="chatInput" rows="1" placeholder="Or write it down…" maxlength="2000" enterkeyhint="send"></textarea>
+                </label>
+                <!-- One button: the mic (click to mute) until there's a draft, then Send. -->
+                <button type="button" class="action" id="micToggle" data-mode="mic" aria-label="Mute mic" aria-pressed="false" aria-keyshortcuts="Alt+M" title="Mute mic (Alt+M)">
+                    <svg class="icon icon-mic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+                    <svg class="icon icon-muted" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M4 4l16 16"/></svg>
+                    <svg class="icon icon-send" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+                </button>
+            </form>
+        </footer>
+    </div>
+
+    <div class="visually-hidden" id="announcer" aria-live="polite"></div>
+
+    <script src="/static/app.js?v=9" defer></script>
 </body>
 </html>

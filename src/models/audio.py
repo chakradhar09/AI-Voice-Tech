@@ -14,10 +14,6 @@ class AudioFrame:
         return (len(self.samples) / self.sample_rate) * 1000
 
     @property
-    def peak(self) -> float:
-        return float(np.max(np.abs(self.samples))) if len(self.samples) else 0.0
-
-    @property
     def rms(self) -> float:
         return float(np.sqrt(np.mean(np.square(self.samples)))) if len(self.samples) else 0.0
 

@@ -57,14 +57,12 @@ def run_cli() -> None:
     print("=" * 60)
     print(f"Sample rate: {config.sample_rate} Hz | Frame: {config.frame_ms} ms")
     print(f"VAD threshold: {config.vad_energy_threshold} | Min speech: {config.min_speech_ms} ms")
-    print(f"LLM: {config.gemini_model}")
+    print(f"STT: {config.stt_model} | LLM: {config.llm_model} | TTS: {config.tts_model}")
     print(f"Noise suppression: {'ON' if config.enable_noise_suppression else 'OFF'}")
     print()
 
-    if not config.elevenlabs_api_key:
-        print("WARNING: ELEVENLABS_API_KEY not set -- STT/TTS disabled")
-    if not config.gemini_api_key:
-        print("WARNING: GEMINI_API_KEY not set -- LLM/RAG disabled")
+    if not config.sarvam_api_key:
+        print("WARNING: SARVAM_API_KEY not set -- STT/LLM/RAG/TTS disabled")
 
     pipeline = VoicePipeline(config)
     pipeline.add_listener(_on_event)
@@ -89,6 +87,7 @@ def run_server() -> None:
         host=config.host,
         port=config.port,
         log_level="info",
+        ws_max_size=64_000,
     )
 
 
