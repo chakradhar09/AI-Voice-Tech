@@ -82,17 +82,39 @@ class TestSpeechSegmentAccumulator:
         assert result is None
 
     def test_short_segment_discarded(self) -> None:
-        acc = SpeechSegmentAccumulator(
-            sample_rate=16_000,
-            silence_hangover_ms=100,
-            min_speech_ms=500,
-        )
-        # Single very short speech frame
+        acc = SpeechSegmentAccumulator(sample_rate=16_000, silence_hangover_ms=800, min_speech_ms=250)
+        # One 30 ms click, then silence frame by frame through the whole hangover.
         acc.push(self._make_frame(0.1, 0.0), has_speech=True)
-        # Silence well past hangover
-        result = acc.push(self._make_frame(0.0, 1.0), has_speech=False)
-        # Segment too short (30ms < 500ms min), should be discarded
-        assert result is None
+        results = [acc.push(self._make_frame(0.0, i * 0.03), has_speech=False) for i in range(1, 30)]
+        # The pause frames must not count as speech: 30 ms is below the 250 ms minimum.
+        assert results == [None] * 29
+        assert not acc.active
+
+    def test_segment_drops_trailing_pause(self) -> None:
+        acc = SpeechSegmentAccumulator(sample_rate=16_000, silence_hangover_ms=300, min_speech_ms=50)
+        for i in range(10):
+            acc.push(self._make_frame(0.1, i * 0.03), has_speech=True)
+        segment = None
+        for i in range(10, 30):
+            segment = segment or acc.push(self._make_frame(0.0, i * 0.03), has_speech=False)
+        assert segment is not None
+        assert segment.duration_ms == pytest.approx(300)  # 10 speech frames, no pause frames
+
+    def test_pause_inside_question_is_kept(self) -> None:
+        acc = SpeechSegmentAccumulator(sample_rate=16_000, silence_hangover_ms=800, min_speech_ms=50)
+        frames = [(0.1, True)] * 5 + [(0.0, False)] * 5 + [(0.1, True)] * 5
+        for i, (amp, speech) in enumerate(frames):
+            acc.push(self._make_frame(amp, i * 0.03), has_speech=speech)
+        segment = acc.flush()
+        assert segment is not None and segment.duration_ms == pytest.approx(450)
+
+    def test_max_length_closes_a_turn_that_never_ends(self) -> None:
+        # A fan just above the hysteresis level keeps has_speech true forever.
+        acc = SpeechSegmentAccumulator(sample_rate=16_000, silence_hangover_ms=800, min_speech_ms=50, max_speech_ms=3000)
+        segments = [acc.push(self._make_frame(0.01, i * 0.03), has_speech=True) for i in range(200)]
+        closed = [s for s in segments if s is not None]
+        assert closed and closed[0].duration_ms == pytest.approx(3030)
+        assert segments.index(closed[0]) == 100
 
     def test_flush_returns_segment(self) -> None:
         acc = SpeechSegmentAccumulator(

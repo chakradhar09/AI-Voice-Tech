@@ -6,7 +6,7 @@ import soundfile as sf
 
 from src.models.audio import SpeechSegment
 from src.models.transcription import TranscriptionResult
-from src.services.sarvam import make_client
+from src.services.sarvam import make_client, post
 
 # Sarvam's REST /speech-to-text rejects audio longer than 30 s.
 MAX_REST_SECONDS = 30
@@ -21,18 +21,17 @@ class SarvamSpeechToTextService:
         self._mode = mode
 
     def transcribe(self, segment: SpeechSegment) -> TranscriptionResult:
-        # ponytail: clips to the first 30 s; move to Sarvam's streaming STT if longer
-        # monologues matter.
+        # The VAD closes a turn at 30 s, so this clip is only a guard.
         samples = segment.samples[: segment.sample_rate * MAX_REST_SECONDS]
         wav = BytesIO()
         sf.write(wav, samples, segment.sample_rate, format="WAV")
 
-        response = self._client.post(
+        response = post(
+            self._client,
             "/speech-to-text",
             files={"file": ("segment.wav", wav.getvalue(), "audio/wav")},
             data={"model": self._model, "mode": self._mode, "language_code": "unknown"},
         )
-        response.raise_for_status()
         payload = response.json()
         return TranscriptionResult(
             text=(payload.get("transcript") or "").strip(),

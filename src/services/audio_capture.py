@@ -26,20 +26,6 @@ class AudioInputStream:
         self._queue: queue.Queue[AudioFrame] = queue.Queue(maxsize=512)
         self._stream: sd.InputStream | None = None
 
-    @staticmethod
-    def list_input_devices() -> list[dict[str, Any]]:
-        devices = sd.query_devices()
-        return [
-            {
-                "index": index,
-                "name": device["name"],
-                "max_input_channels": device["max_input_channels"],
-                "default_samplerate": device["default_samplerate"],
-            }
-            for index, device in enumerate(devices)
-            if device["max_input_channels"] > 0
-        ]
-
     def _callback(self, indata: np.ndarray, frames: int, time_info: Any, status: sd.CallbackFlags) -> None:
         if status:
             print(f"Audio status: {status}", file=sys.stderr)

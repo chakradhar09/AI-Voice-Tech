@@ -48,14 +48,16 @@ Live calls on a home connection in India, December 2026:
 | Make the voice (Bulbul v4 Flash) | 0.84 s |
 | **End of question to first sound** | **about 1.7–2 s** |
 
-113 automated tests cover the pipeline, the four Sarvam services, the WebSocket API, retrieval and language handling (`pytest`).
+135 automated tests cover the pipeline, barge-in, the four Sarvam services, the WebSocket API, retrieval and language handling (`pip install -r requirements-dev.txt`, then `pytest`).
 
 ## Design decisions
 
 - **One provider for the whole voice loop.** Speech to text, embeddings, the language model and the voice all come from Sarvam, which is built for Indian languages. That means one key, one bill and one place to check latency.
-- **Speech detection on the raw mic signal.** Per-frame noise reduction was stripping about 85% of speech energy and hiding speech from the detector, so noise reduction now only cleans the audio sent for transcription.
+- **Speech detection on the raw mic signal.** Per-frame noise reduction was stripping about 85% of speech energy, so it's gone from the audio loop. It's optional now (`NOISE_SUPPRESSION=1`) and runs once per question.
+- **Clicks aren't questions.** A turn needs 250 ms of actual speech, not counting the pause that ends it, so a cough or a keyboard click never reaches speech-to-text. A turn closes at 30 s, so steady noise can't keep one open.
 - **Hysteresis and an 800 ms pause.** Quiet syllables keep a question going once it has started, so people aren't cut off mid-sentence.
-- **Echo-aware barge-in.** The bar for interrupting sits at 2.5 times the reply's own echo level, so it works on headphones and laptop speakers, and the opening words of an interruption are kept.
+- **Echo-aware barge-in.** The bar for interrupting sits at 2.5 times the reply's own echo level, measured only once the echo is audible (the reply starts with padded silence), so it works on headphones and laptop speakers. The opening words of an interruption are kept.
+- **Stop really stops.** Interrupting cancels the turn: a reply still being written never reaches the screen, the speaker or the conversation history, and the next question can start straight away.
 - **The reply language is restated in the latest turn.** The model tends to follow the user's script over the system prompt; repeating the instruction per request fixed that without polluting history.
 - **One status indicator.** The UI shows every state with a single ink line (listening, hearing, thinking, speaking, muted, failed, disconnected) instead of a dashboard of badges.
 
@@ -78,12 +80,13 @@ Optional settings in `.env`:
 | Variable | What it does |
 |---|---|
 | `SARVAM_TTS_SPEAKER` | A Bulbul voice persona; empty uses the model default. |
-| `MIC_DEVICE` | Which microphone to listen on (a name from `python -m sounddevice`); empty uses the Windows default. Set this if the default input is an empty headphone jack. |
+| `MIC_DEVICE` | Which microphone to listen on: a device number or name from `python -m sounddevice`; empty uses the Windows default. Set this if the default input is an empty headphone jack. |
 | `VAD_THRESHOLD` | Speech detector sensitivity (RMS, default `0.008`). Raise it if background noise triggers it; lower it if quiet speech is missed. |
+| `NOISE_SUPPRESSION` | `1` runs noise reduction on each question before it is transcribed. Off by default: Saaras handles room noise well, and reduction costs CPU. |
 
 ## Privacy and security
 
-- The server listens on `127.0.0.1` only, and the WebSocket refuses browser connections from other sites (origin allowlist).
+- The server listens on `127.0.0.1` only. It rejects requests whose Host isn't `127.0.0.1` or `localhost` (DNS rebinding), the WebSocket refuses browser connections from other sites (origin allowlist), and hidden files are never served.
 - Audio, transcripts and replies are sent to Sarvam's API to be processed; nothing else leaves the machine except font files the browser loads from Google Fonts.
 - API keys live in `.env`, which is git-ignored. Never commit it.
 

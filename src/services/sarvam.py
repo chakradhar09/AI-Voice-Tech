@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import httpx
 
 SARVAM_BASE_URL = "https://api.sarvam.ai"
@@ -59,19 +61,53 @@ def detect_text_language(text: str) -> str:
     return max(counts, key=counts.get)
 
 
-_clients: dict[tuple[str, float], httpx.Client] = {}
+_clients: dict[str, httpx.Client] = {}
+
+# Fail fast when Sarvam can't be reached; allow time for a long reply to be generated.
+TIMEOUT = httpx.Timeout(20.0, connect=5.0)
+RETRY_STATUS = frozenset({429, 502, 503, 504})
 
 
-def make_client(api_key: str, timeout: float = 30.0) -> httpx.Client:
+def make_client(api_key: str) -> httpx.Client:
     """One shared client per key, so all services reuse its connection pool and TLS sessions."""
-    client = _clients.get((api_key, timeout))
+    client = _clients.get(api_key)
     if client is None or client.is_closed:
-        client = _clients[(api_key, timeout)] = httpx.Client(
+        client = _clients[api_key] = httpx.Client(
             base_url=SARVAM_BASE_URL,
             headers={"api-subscription-key": api_key},
-            timeout=timeout,
+            timeout=TIMEOUT,
         )
     return client
+
+
+def _retry_delay(response: httpx.Response) -> float:
+    try:
+        seconds = float(response.headers.get("retry-after", 0.5))
+    except ValueError:
+        seconds = 0.5
+    return min(max(seconds, 0.2), 2.0)  # a voice turn can't wait longer than that
+
+
+def post(client: httpx.Client, url: str, **kwargs: object) -> httpx.Response:
+    """POST with one retry on rate limits, gateway errors and failed connections.
+
+    Read timeouts are not retried: the request may already have been processed.
+    Raises httpx.HTTPStatusError on a final error status.
+    """
+    for attempt in range(2):
+        try:
+            response = client.post(url, **kwargs)
+        except httpx.ConnectError:
+            if attempt:
+                raise
+            time.sleep(0.5)
+            continue
+        if response.status_code in RETRY_STATUS and not attempt:
+            time.sleep(_retry_delay(response))
+            continue
+        response.raise_for_status()
+        return response
+    raise AssertionError("unreachable")
 
 
 def close_clients() -> None:

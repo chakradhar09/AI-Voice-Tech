@@ -187,3 +187,72 @@ class TestRAGService:
         assert rag.document_count == count < first
         docs = rag._collection.get()["documents"]
         assert "New fact." in docs and not any("Third" in d for d in docs)
+
+
+def _embeddings_post(path: str, json: dict) -> MagicMock:
+    response = MagicMock()
+    response.json.return_value = {"data": [
+        {"index": i, "embedding": [0.1, 0.2, 0.3]} for i, _ in enumerate(json["input"])
+    ]}
+    return response
+
+
+class TestIndexingSafety:
+    @patch("src.services.rag.make_client")
+    def test_failed_add_is_retried_on_next_start(self, mock_client_cls: MagicMock, temp_dirs: tuple[str, str]) -> None:
+        knowledge_dir, persist_dir = temp_dirs
+        mock_client_cls.return_value.post.side_effect = _embeddings_post
+        with open(os.path.join(knowledge_dir, "a.txt"), "w") as f:
+            f.write("Some knowledge.\n" * 5)
+
+        rag = RAGService(api_key="k", persist_dir=persist_dir)
+        with patch("chromadb.api.models.Collection.Collection.add", side_effect=RuntimeError("crash")):
+            with pytest.raises(RuntimeError):
+                rag.load_documents(knowledge_dir)
+
+        # The content hash was never written, so a restart indexes again instead of trusting it.
+        restarted = RAGService(api_key="k", persist_dir=persist_dir)
+        assert restarted.load_documents(knowledge_dir) > 0
+        assert restarted.document_count > 0
+        assert restarted.query("knowledge")
+
+    @patch("src.services.rag.make_client")
+    def test_large_folder_is_embedded_in_batches(self, mock_client_cls: MagicMock, temp_dirs: tuple[str, str]) -> None:
+        from src.services.rag import EMBED_BATCH
+
+        knowledge_dir, persist_dir = temp_dirs
+        client = mock_client_cls.return_value
+        client.post.side_effect = _embeddings_post
+        with open(os.path.join(knowledge_dir, "big.txt"), "w") as f:
+            f.write("\n\n".join(f"Paragraph {i} " + "word " * 80 for i in range(150)))
+
+        rag = RAGService(api_key="k", persist_dir=persist_dir)
+        count = rag.load_documents(knowledge_dir)
+        sizes = [len(c.kwargs["json"]["input"]) for c in client.post.call_args_list]
+        assert count > EMBED_BATCH and max(sizes) <= EMBED_BATCH and sum(sizes) == count
+
+    @patch("src.services.rag.make_client")
+    def test_skips_huge_files_and_symlinks(self, mock_client_cls: MagicMock, temp_dirs: tuple[str, str]) -> None:
+        from src.services.rag import MAX_FILE_BYTES
+
+        knowledge_dir, persist_dir = temp_dirs
+        mock_client_cls.return_value.post.side_effect = _embeddings_post
+        with open(os.path.join(knowledge_dir, "huge.txt"), "w") as f:
+            f.write("x" * (MAX_FILE_BYTES + 1))
+        outside = os.path.join(persist_dir, "secret.txt")
+        with open(outside, "w") as f:
+            f.write("outside the knowledge folder")
+        try:
+            os.symlink(outside, os.path.join(knowledge_dir, "link.txt"))
+        except OSError:
+            pass  # Windows without symlink rights: the size check is still covered
+
+        rag = RAGService(api_key="k", persist_dir=persist_dir)
+        assert rag.load_documents(knowledge_dir) == 0
+
+    @patch("src.services.rag.make_client")
+    def test_query_on_empty_index_makes_no_calls(self, mock_client_cls: MagicMock, temp_dirs: tuple[str, str]) -> None:
+        _, persist_dir = temp_dirs
+        rag = RAGService(api_key="k", persist_dir=persist_dir)
+        assert rag.query("anything") == ""
+        mock_client_cls.return_value.post.assert_not_called()

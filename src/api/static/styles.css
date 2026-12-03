@@ -11,6 +11,14 @@
     --red: #C4311A;        /* the voice line only */
     --red-text: #9E2410;   /* 5.9:1 on paper, red words */
     --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --dur: 160ms;
+
+    /* Type scale for the fixed sizes; display sizes use clamp() in place. */
+    --text-xs: 19px;
+    --text-s: 20px;
+    --text-m: 22px;
+    --text-l: 24px;
+    --text-xl: 26px;
 
     --serif: "Brygada 1918", "Iowan Old Style", Georgia, serif;
     --mono: "Martian Mono", "Cascadia Mono", Consolas, monospace;
@@ -28,6 +36,9 @@ html {
     background: var(--paper);
     color: var(--ink);
     -webkit-text-size-adjust: 100%;
+    /* Scrollbars: a thin ink stroke on the paper, no track; red while you drag it. */
+    scrollbar-width: thin;
+    scrollbar-color: var(--rule) transparent;
 }
 
 body {
@@ -35,7 +46,7 @@ body {
     background: var(--paper);
     color: var(--ink);
     font-family: var(--serif);
-    font-size: 20px;
+    font-size: var(--text-s);
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
 }
@@ -60,6 +71,12 @@ body {
 :focus-visible {
     outline: 2px solid var(--red);
     outline-offset: 4px;
+}
+
+/* View headings take focus from script on a view change; they are not controls,
+   so no ring even when :focus-visible matches after keyboard navigation. */
+h1[tabindex="-1"]:focus {
+    outline: none;
 }
 
 button,
@@ -99,18 +116,8 @@ a {
     display: none !important;
 }
 
-/* Scrollbars: a thin ink stroke on the paper, no track; red while you drag it. */
-html {
-    scrollbar-width: thin;
-    scrollbar-color: var(--rule) transparent;
-}
-
 /* The chat scrolls with wheel, touch and keys, but shows no bar: the faded top edge
-   already says there is more above. */
-.conversation {
-    scrollbar-width: none;
-}
-
+   already says there is more above (see .conversation below). */
 .conversation::-webkit-scrollbar {
     display: none;
 }
@@ -162,7 +169,7 @@ html {
 }
 
 .wordmark {
-    font-size: 26px;
+    font-size: var(--text-xl);
     font-weight: 500;
     text-decoration: none;
 }
@@ -237,7 +244,7 @@ html {
     cursor: pointer;
     font-size: clamp(22px, 2.4vw, 30px);
     font-style: italic;
-    transition: transform 160ms var(--ease-out), color 160ms var(--ease-out);
+    transition: transform var(--dur) var(--ease-out), color var(--dur) var(--ease-out);
 }
 
 .example:hover > span:first-child {
@@ -264,6 +271,7 @@ html {
     mask-image: linear-gradient(to bottom, transparent 0, #000 64px);
     padding-top: 64px;
     margin-top: auto;
+    scrollbar-width: none;
 }
 
 .turns {
@@ -290,12 +298,12 @@ html {
     align-items: baseline;
     gap: 4px 16px;
     font-style: italic;
-    font-size: 26px;
+    font-size: var(--text-xl);
     color: var(--muted);
 }
 
 .turn-assistant {
-    font-size: 24px;
+    font-size: var(--text-l);
     color: var(--faded);
     max-width: 62ch;
 }
@@ -318,12 +326,8 @@ html {
 }
 
 .turn-user.old {
-    font-size: 22px;
+    font-size: var(--text-m);
     color: var(--faded);
-}
-
-.turn-meta {
-    font-style: normal;
 }
 
 /* Ink line + status */
@@ -370,7 +374,7 @@ html {
     text-decoration: underline;
     text-underline-offset: 5px;
     text-decoration-thickness: 1px;
-    transition: transform 160ms var(--ease-out);
+    transition: transform var(--dur) var(--ease-out);
 }
 
 .link-button.muted {
@@ -423,11 +427,13 @@ html {
     flex: 1;
     display: flex;
     border-bottom: 1px solid var(--rule);
-    transition: border-color 160ms var(--ease-out);
+    transition: border-color var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out);
 }
 
+/* 2px red underline: the 1px border plus a 1px shadow below it, so nothing moves. */
 .composer-field:focus-within {
-    border-bottom-color: var(--ink);
+    border-bottom-color: var(--red);
+    box-shadow: 0 1px 0 0 var(--red);
 }
 
 .composer-field input {
@@ -436,7 +442,7 @@ html {
     min-height: 52px;
     background: transparent;
     border: 0;
-    font-size: 26px;
+    font-size: var(--text-xl);
     font-style: italic;
     caret-color: var(--red);
 }
@@ -483,20 +489,20 @@ html {
 
 .row-title {
     margin: 0;
-    font-size: 26px;
+    font-size: var(--text-xl);
     font-weight: 500;
 }
 
 .row-help {
     margin: 4px 0 0;
-    font-size: 19px;
+    font-size: var(--text-xs);
     line-height: 1.4;
     color: var(--muted);
 }
 
 .row-text {
     margin: 0;
-    font-size: 24px;
+    font-size: var(--text-l);
     line-height: 1.5;
     max-width: 820px;
 }
@@ -532,7 +538,7 @@ html {
 .lang .opt {
     font-size: 38px;
     line-height: 1.3;
-    transition: color 160ms var(--ease-out);
+    transition: color var(--dur) var(--ease-out);
 }
 
 .lang-auto .opt {
@@ -607,7 +613,7 @@ html {
     }
 
     .wordmark {
-        font-size: 22px;
+        font-size: var(--text-m);
     }
 
     .nav {
@@ -615,11 +621,11 @@ html {
     }
 
     .turn-user {
-        font-size: 20px;
+        font-size: var(--text-s);
     }
 
     .turn-assistant {
-        font-size: 19px;
+        font-size: var(--text-xs);
     }
 
     .conversation {
@@ -631,7 +637,7 @@ html {
     }
 
     .composer-field input {
-        font-size: 20px;
+        font-size: var(--text-s);
         min-height: 48px;
     }
 
@@ -640,7 +646,7 @@ html {
     }
 
     .row-text {
-        font-size: 20px;
+        font-size: var(--text-s);
     }
 
     .lang .opt {

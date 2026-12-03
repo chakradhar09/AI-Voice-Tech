@@ -2,39 +2,49 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from src.core.config import config
-from src.core.pipeline import PipelineEvent, PipelineState, VoicePipeline
+from src.core.pipeline import PipelineEvent, VoicePipeline
 from src.services.sarvam import TTS_LANGUAGES
 
+logger = logging.getLogger(__name__)
 
 pipeline: VoicePipeline | None = None
 pipeline_thread: threading.Thread | None = None
 connected_clients: list[WebSocket] = []
+_loop: asyncio.AbstractEventLoop | None = None
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 MAX_TEXT_CHARS = 2000
+MAX_MESSAGE_CHARS = 16_000  # also enforced by uvicorn's ws_max_size when started from main.py
 # Browsers always send Origin on WebSocket handshakes, so a foreign page can't hijack /ws.
 # A missing Origin means a non-browser client (script, curl); those can already reach the
 # localhost-only port directly, so allowing them adds no cross-site exposure.
 ALLOWED_ORIGINS = {f"http://127.0.0.1:{config.port}", f"http://localhost:{config.port}"}
+# A page on another site can point its own hostname at 127.0.0.1 (DNS rebinding) and read
+# plain HTTP responses; rejecting foreign Host headers stops that.
+ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global pipeline, pipeline_thread
+    global pipeline, pipeline_thread, _loop
+    _loop = asyncio.get_running_loop()
     pipeline = VoicePipeline(config)
 
-    chunks = pipeline.load_knowledge()
+    chunks = await asyncio.to_thread(pipeline.load_knowledge)
     print(f"RAG knowledge loaded: {chunks} chunks")
 
     pipeline.add_listener(_broadcast_event_sync)
+    pipeline.add_level_listener(_broadcast_event_sync)
 
     pipeline_thread = threading.Thread(target=pipeline.start, daemon=True)
     pipeline_thread.start()
@@ -43,33 +53,51 @@ async def lifespan(app: FastAPI):
     yield
 
     # Only signal: the pipeline thread does its own cleanup (mic, HTTP clients).
-    if pipeline:
-        pipeline.stop()
-    if pipeline_thread:
-        await asyncio.to_thread(pipeline_thread.join, 5.0)
+    pipeline.stop()
+    await asyncio.to_thread(pipeline_thread.join, 5.0)
     print("Voice pipeline stopped.")
 
 
 app = FastAPI(title="Voice AI Pipeline", lifespan=lifespan)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
+
+
+@app.middleware("http")
+async def static_rules(request: Request, call_next):
+    path = request.url.path
+    # StaticFiles serves dotfiles (.ruff_cache, editor folders); nothing hidden is public.
+    if any(part.startswith(".") for part in path.split("/")):
+        return PlainTextResponse("Not Found", status_code=404)
+    response = await call_next(request)
+    if path.startswith("/static/") and "v" in request.query_params:
+        # Versioned URLs (?v=N, bumped on every change) never change content.
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    else:
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
-_loop: asyncio.AbstractEventLoop | None = None
+
+def _frame(state: str, data: dict[str, object]) -> str:
+    return json.dumps({"state": state, "data": data, "timestamp": 0})
+
+
+def _state() -> str:
+    return pipeline.state.value if pipeline else "idle"
 
 
 def _broadcast_event_sync(event: PipelineEvent) -> None:
     """Bridge from sync pipeline thread to async WebSocket broadcast."""
-    global _loop
-    if not connected_clients:
+    if not connected_clients or _loop is None or not _loop.is_running():
         return
-
     message = json.dumps({
         "state": event.state.value,
         "data": {k: _serialize(v) for k, v in event.data.items()},
         "timestamp": event.timestamp,
     })
-
-    if _loop is not None and _loop.is_running():
-        asyncio.run_coroutine_threadsafe(_broadcast(message), _loop)
+    asyncio.run_coroutine_threadsafe(_broadcast(message), _loop)
 
 
 def _serialize(value: object) -> object:
@@ -86,100 +114,83 @@ async def _broadcast(message: str) -> None:
     )
     for ws, result in zip(clients, results):
         if isinstance(result, Exception) and ws in connected_clients:
+            # Close it too: a tab left open but never sent to again would freeze on its
+            # last state; closing makes the page reconnect and resync.
             connected_clients.remove(ws)
+            try:
+                await asyncio.wait_for(ws.close(code=1011), timeout=1.0)
+            except Exception:
+                pass
 
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket) -> None:
-    global _loop
     origin = websocket.headers.get("origin")
     if origin is not None and origin not in ALLOWED_ORIGINS:
         await websocket.close(code=1008)
         return
     await websocket.accept()
     connected_clients.append(websocket)
-    _loop = asyncio.get_event_loop()
+
+    async def reply(data: dict[str, object]) -> None:
+        await websocket.send_text(_frame(_state(), data))
 
     try:
-        # Send current state
-        if pipeline:
-            await websocket.send_text(json.dumps({
-                "state": pipeline.state.value,
-                "data": {},
-                "timestamp": 0,
-            }))
+        # Everything the page needs on (re)connect, in one frame.
+        await reply({
+            "info": "hello",
+            "muted": pipeline.muted if pipeline else False,
+            "voice_language": (pipeline.voice_language if pipeline else None) or "auto",
+        })
 
         while True:
             try:
-                msg = json.loads(await websocket.receive_text())
-            except (KeyError, TypeError, ValueError):  # binary frame or bad JSON
+                raw = await websocket.receive_text()
+            except (KeyError, TypeError):  # binary frame
                 continue
-            if not isinstance(msg, dict):
+            if len(raw) > MAX_MESSAGE_CHARS:
+                continue
+            try:
+                msg = json.loads(raw)
+            except (ValueError, RecursionError):  # bad or absurdly nested JSON
+                continue
+            if not isinstance(msg, dict) or pipeline is None:
                 continue
             action = msg.get("action")
 
             if action == "reset":
-                if pipeline:
-                    pipeline.reset_conversation()
-                await websocket.send_text(json.dumps({
-                    "state": "idle",
-                    "data": {"info": "conversation_reset"},
-                    "timestamp": 0,
-                }))
+                pipeline.reset_conversation()
+                await websocket.send_text(_frame("idle", {"info": "conversation_reset"}))
 
-            elif action == "mute":
-                if pipeline:
+            elif action in ("mute", "unmute"):
+                if action == "mute":
                     pipeline.mute()
-                await websocket.send_text(json.dumps({
-                    "state": pipeline.state.value if pipeline else "idle",
-                    "data": {"info": "muted"},
-                    "timestamp": 0,
-                }))
-
-            elif action == "unmute":
-                if pipeline:
+                else:
                     pipeline.unmute()
-                await websocket.send_text(json.dumps({
-                    "state": pipeline.state.value if pipeline else "idle",
-                    "data": {"info": "unmuted"},
-                    "timestamp": 0,
-                }))
+                # Every tab shows the same mic state.
+                await _broadcast(_frame(_state(), {"info": action + "d"}))
 
             elif action == "send_text":
                 text = msg.get("text")
-                if not isinstance(text, str) or not text.strip() or not pipeline:
+                if not isinstance(text, str) or not text.strip():
                     continue
                 if len(text) > MAX_TEXT_CHARS:
-                    data = {"error": f"Message too long (max {MAX_TEXT_CHARS} characters)."}
+                    await reply({"error": f"Message too long (max {MAX_TEXT_CHARS} characters)."})
                 elif not pipeline.submit_text(text.strip()):
-                    data = {"info": "busy"}  # one turn at a time; rejected, not queued
-                else:
-                    continue
-                await websocket.send_text(json.dumps({
-                    "state": pipeline.state.value,
-                    "data": data,
-                    "timestamp": 0,
-                }))
+                    # One turn at a time; rejected, not queued. The text says which message it was.
+                    await reply({"info": "busy", "text": text.strip()})
 
             elif action == "set_language":
                 # "auto" = reply in the language the user spoke
                 choice = msg.get("language")
-                if pipeline and isinstance(choice, str) and (choice == "auto" or choice in TTS_LANGUAGES):
+                if isinstance(choice, str) and (choice == "auto" or choice in TTS_LANGUAGES):
                     pipeline.set_voice_language(None if choice == "auto" else choice)
-                await websocket.send_text(json.dumps({
-                    "state": pipeline.state.value if pipeline else "idle",
-                    "data": {"voice_language": (pipeline.voice_language if pipeline else None) or "auto"},
-                    "timestamp": 0,
-                }))
+                await reply({"voice_language": pipeline.voice_language or "auto"})
 
             elif action == "interrupt":
-                if pipeline:
-                    pipeline.interrupt()
-                await websocket.send_text(json.dumps({
-                    "state": pipeline.state.value if pipeline else "idle",
-                    "data": {"info": "interrupted"},
-                    "timestamp": 0,
-                }))
+                # The pipeline broadcasts LISTENING (info: interrupted) itself; stopping the
+                # sound device can block for a moment, so keep it off the event loop.
+                await asyncio.to_thread(pipeline.interrupt)
     except WebSocketDisconnect:
         pass
     finally:
@@ -194,10 +205,11 @@ async def index() -> FileResponse:
 
 @app.get("/health")
 async def health() -> dict[str, object]:
+    mic_error = pipeline.mic_error if pipeline else None
     return {
-        "status": "ok",
+        "status": "degraded" if mic_error else "ok",
+        "microphone": mic_error or "ok",
         "pipeline_state": pipeline.state.value if pipeline else "not_started",
         "muted": pipeline.muted if pipeline else False,
-        "speaking": pipeline.state == PipelineState.SPEAKING if pipeline else False,
         "voice_language": (pipeline.voice_language if pipeline else None) or "auto",
     }

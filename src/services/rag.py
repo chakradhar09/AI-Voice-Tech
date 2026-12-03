@@ -1,16 +1,21 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from pathlib import Path
 
 import chromadb
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from src.services.sarvam import make_client
+from src.services.sarvam import make_client, post
+
+logger = logging.getLogger(__name__)
 
 # EmbeddingGemma task prefixes (Sarvam docs): queries and passages embed differently.
 QUERY_PREFIX = "task: search result | query: "
 DOCUMENT_PREFIX = "title: none | text: "
+MAX_FILE_BYTES = 1_000_000  # bigger files are skipped: almost certainly not hand-written knowledge
+EMBED_BATCH = 64            # texts per embeddings request, so a large folder isn't one huge call
 
 
 class RAGService:
@@ -37,10 +42,23 @@ class RAGService:
             name=collection_name,
             metadata={"hnsw:space": "cosine"},
         )
+        self._count = self._collection.count()  # cached: only load_documents changes it
 
     @property
     def document_count(self) -> int:
-        return self._collection.count()
+        return self._count
+
+    @staticmethod
+    def _knowledge_files(knowledge_path: Path) -> list[Path]:
+        files = []
+        for path in sorted(knowledge_path.glob("**/*.txt")) + sorted(knowledge_path.glob("**/*.md")):
+            if path.is_symlink() or not path.is_file():
+                continue  # a link could point anywhere on the machine
+            if path.stat().st_size > MAX_FILE_BYTES:
+                logger.warning("Skipping %s: larger than %d bytes", path.name, MAX_FILE_BYTES)
+                continue
+            files.append(path)
+        return files
 
     def load_documents(self, knowledge_dir: str) -> int:
         """Load all .txt and .md files from the knowledge directory. Returns count of chunks added."""
@@ -48,7 +66,7 @@ class RAGService:
         if not knowledge_path.exists():
             return 0
 
-        files = sorted(knowledge_path.glob("**/*.txt")) + sorted(knowledge_path.glob("**/*.md"))
+        files = self._knowledge_files(knowledge_path)
         if not files:
             return 0
 
@@ -66,8 +84,7 @@ class RAGService:
             text = file_path.read_text(encoding="utf-8", errors="replace")
             if not text.strip():
                 continue
-            chunks = splitter.split_text(text)
-            for chunk in chunks:
+            for chunk in splitter.split_text(text):
                 all_chunks.append(chunk)
                 all_metadatas.append({"source": file_path.name})
 
@@ -80,7 +97,7 @@ class RAGService:
         for chunk, meta in zip(all_chunks, all_metadatas):
             digest.update(f"\0{meta['source']}\0{chunk}".encode())
         content_hash = digest.hexdigest()
-        if (self._collection.metadata or {}).get("content_hash") == content_hash:
+        if (self._collection.metadata or {}).get("content_hash") == content_hash and self._count:
             return len(all_chunks)
 
         # Embed first so a failed API call keeps the old index.
@@ -89,27 +106,24 @@ class RAGService:
 
         name = self._collection.name
         self._chroma_client.delete_collection(name)
-        self._collection = self._chroma_client.create_collection(
-            name=name,
-            metadata={"hnsw:space": "cosine", "content_hash": content_hash},
-        )
-        self._collection.add(
-            ids=ids,
-            embeddings=embeddings,
-            documents=all_chunks,
-            metadatas=all_metadatas,
-        )
-        return len(all_chunks)
+        self._count = 0
+        self._collection = self._chroma_client.create_collection(name=name, metadata={"hnsw:space": "cosine"})
+        self._collection.add(ids=ids, embeddings=embeddings, documents=all_chunks, metadatas=all_metadatas)
+        # The hash goes on last: if add() fails, the next start sees no hash and re-indexes.
+        # (Chroma keeps the cosine setting in the collection config, so it survives this.)
+        self._collection.modify(metadata={"content_hash": content_hash})
+        self._count = len(all_chunks)
+        return self._count
 
     def query(self, text: str) -> str:
         """Query the knowledge base and return combined context string."""
-        if self._collection.count() == 0:
+        if self._count == 0:
             return ""
 
         query_embedding = self._embed_texts([QUERY_PREFIX + text])[0]
         results = self._collection.query(
             query_embeddings=[query_embedding],
-            n_results=min(self._top_k, self._collection.count()),
+            n_results=min(self._top_k, self._count),
         )
 
         documents = results.get("documents", [[]])[0]
@@ -119,10 +133,13 @@ class RAGService:
         return "\n\n---\n\n".join(documents)
 
     def _embed_texts(self, texts: list[str]) -> list[list[float]]:
-        response = self._client.post(
-            "/v2/embeddings",
-            json={"model": self._embedding_model, "input": texts, "encoding_format": "float"},
-        )
-        response.raise_for_status()
-        data = sorted(response.json()["data"], key=lambda item: item["index"])
-        return [item["embedding"] for item in data]
+        embeddings: list[list[float]] = []
+        for start in range(0, len(texts), EMBED_BATCH):
+            response = post(
+                self._client,
+                "/v2/embeddings",
+                json={"model": self._embedding_model, "input": texts[start : start + EMBED_BATCH], "encoding_format": "float"},
+            )
+            data = sorted(response.json()["data"], key=lambda item: item["index"])
+            embeddings += [item["embedding"] for item in data]
+        return embeddings

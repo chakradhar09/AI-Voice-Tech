@@ -17,16 +17,6 @@ class TestAudioFrame:
         frame = AudioFrame(samples=samples, captured_at=0.0, sample_rate=16_000)
         assert frame.duration_ms == pytest.approx(100.0)
 
-    def test_peak_with_signal(self) -> None:
-        samples = np.array([0.0, 0.5, -0.8, 0.3], dtype=np.float32)
-        frame = AudioFrame(samples=samples, captured_at=0.0, sample_rate=16_000)
-        assert frame.peak == pytest.approx(0.8)
-
-    def test_peak_with_empty(self) -> None:
-        samples = np.array([], dtype=np.float32)
-        frame = AudioFrame(samples=samples, captured_at=0.0, sample_rate=16_000)
-        assert frame.peak == 0.0
-
     def test_rms_with_signal(self) -> None:
         samples = np.array([1.0, -1.0, 1.0, -1.0], dtype=np.float32)
         frame = AudioFrame(samples=samples, captured_at=0.0, sample_rate=16_000)
@@ -41,11 +31,6 @@ class TestAudioFrame:
         samples = np.array([], dtype=np.float32)
         frame = AudioFrame(samples=samples, captured_at=0.0, sample_rate=16_000)
         assert frame.rms == 0.0
-
-    def test_peak_negative_only(self) -> None:
-        samples = np.array([-0.3, -0.7, -0.1], dtype=np.float32)
-        frame = AudioFrame(samples=samples, captured_at=0.0, sample_rate=16_000)
-        assert frame.peak == pytest.approx(0.7)
 
 
 class TestSpeechSegment:

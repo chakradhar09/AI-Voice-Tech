@@ -10,6 +10,12 @@ load_dotenv()
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
+def _mic_device() -> str | int | None:
+    """MIC_DEVICE from .env: a number is a device index, anything else a name substring."""
+    value = (os.getenv("MIC_DEVICE") or "").strip()
+    return int(value) if value.isdigit() else (value or None)
+
+
 @dataclass(slots=True)
 class AppConfig:
     # Audio
@@ -21,12 +27,15 @@ class AppConfig:
     # Calibration knob: laptop mic arrays speak at ~0.006–0.03 RMS, room noise ~0.001.
     vad_energy_threshold: float = float(os.getenv("VAD_THRESHOLD", "0.008"))
     min_speech_ms: int = 250
+    max_speech_ms: int = 30_000  # Sarvam's REST STT limit: a turn is closed and sent at 30 s
     # Name substring or index from `python -m sounddevice`; empty = Windows default input.
-    mic_device: str | int | None = os.getenv("MIC_DEVICE") or None
-    enable_noise_suppression: bool = True
+    mic_device: str | int | None = _mic_device()
+    # Off by default: Saaras copes with room noise, and suppression costs CPU and some speech.
+    # When on, it runs once per question, not per frame.
+    enable_noise_suppression: bool = os.getenv("NOISE_SUPPRESSION", "").strip() == "1"
 
     # API key (Sarvam powers STT, LLM, embeddings and TTS)
-    sarvam_api_key: str | None = os.getenv("SARVAM_API_KEY")
+    sarvam_api_key: str | None = (os.getenv("SARVAM_API_KEY") or "").strip() or None
 
     # STT
     stt_model: str = "saaras:v4"

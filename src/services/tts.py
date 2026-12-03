@@ -3,12 +3,13 @@ from __future__ import annotations
 import base64
 import threading
 from io import BytesIO
+from typing import Callable
 
 import numpy as np
 import sounddevice as sd
 import soundfile as sf
 
-from src.services.sarvam import TTS_LANGUAGES, make_client
+from src.services.sarvam import TTS_LANGUAGES, make_client, post
 
 
 class TTSService:
@@ -33,18 +34,20 @@ class TTSService:
     def is_playing(self) -> bool:
         return self._is_playing
 
-    def speak(self, text: str, language: str | None = None) -> None:
-        """Generate speech in `language` (BCP-47, e.g. te-IN) and play it (blocking)."""
+    def speak(self, text: str, language: str | None = None, cancelled: Callable[[], bool] | None = None) -> None:
+        """Generate speech in `language` (BCP-47, e.g. te-IN) and play it (blocking).
+
+        `cancelled` is checked right before playback, so a turn interrupted while its voice
+        was being generated never plays.
+        """
         if not text.strip():
             return
 
         self._stop_flag.clear()
         audio_bytes = self._synthesize(text, language)
-
-        if self._stop_flag.is_set() or not audio_bytes:
+        if not audio_bytes:
             return
-
-        self._play_audio_bytes(audio_bytes)
+        self._play_audio_bytes(audio_bytes, cancelled or (lambda: False))
 
     def stop(self) -> None:
         """Stop current playback immediately (barge-in) and skip pending audio."""
@@ -60,19 +63,15 @@ class TTSService:
         }
         if self._speaker:
             payload["speaker"] = self._speaker
-        response = self._client.post("/text-to-speech", json=payload)
-        response.raise_for_status()
+        response = post(self._client, "/text-to-speech", json=payload)
         audios = response.json().get("audios") or []
         return base64.b64decode(audios[0]) if audios else b""
 
-    def _play_audio_bytes(self, audio_bytes: bytes) -> None:
+    def _play_audio_bytes(self, audio_bytes: bytes, cancelled: Callable[[], bool]) -> None:
         """Decode WAV bytes and play via sounddevice."""
         try:
             data, sr = sf.read(BytesIO(audio_bytes), dtype="float32")
         except Exception:
-            return
-
-        if self._stop_flag.is_set():
             return
 
         # Windows output devices wake up slowly (first words smeared) and drop the last
@@ -83,7 +82,12 @@ class TTSService:
         with self._playback_lock:
             self._is_playing = True
             try:
+                # Checked after is_playing is set: a stop() from here on also calls sd.stop().
+                if self._stop_flag.is_set() or cancelled():
+                    return
                 sd.play(data, samplerate=sr, latency="high")
+                if self._stop_flag.is_set():  # stop() landed between the check and play()
+                    sd.stop()
                 sd.wait()
             finally:
                 self._is_playing = False

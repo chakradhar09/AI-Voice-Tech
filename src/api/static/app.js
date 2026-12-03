@@ -32,7 +32,18 @@ var el = {
     devState: $("devState"),
     devHealth: $("devHealth"),
     events: $("events"),
+    announcer: $("announcer"),
+    welcomeTitle: $("welcomeTitle"),
 };
+
+var VIEWS = ["talk", "settings", "developer"];
+var radios = Array.prototype.slice.call(document.querySelectorAll('input[name="voiceLanguage"]'));
+var LANGS = radios.map(function (r) { return r.value; });
+
+// Values from the URL hash, the server and localStorage never go into a selector unchecked.
+function oneOf(value, allowed, fallback) {
+    return allowed.indexOf(value) >= 0 ? value : fallback;
+}
 
 var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -42,7 +53,7 @@ var connected = false;
 var muted = false;
 var pipelineState = "idle";
 var turns = [];             // {role, text, lang}
-var pendingTyped = null;    // typed user turn waiting for its detected language
+var pendingTyped = [];      // {turn, prevText}: typed turns waiting for the server, oldest first
 var lastUserText = "";
 var errorText = "";         // shown until the next turn starts
 var busyTimer = null;
@@ -50,6 +61,8 @@ var reconnectDelay = 2000;
 var reconnectTimer = null;
 var countdownTimer = null;
 var timing = null;          // {typed, start, heard, wrote, voice}
+var lost = false;           // the socket dropped after it was open
+var announcedKey = "";      // last status the announcer spoke
 
 /* ── Ink line ── */
 var ink = {
@@ -159,18 +172,44 @@ function drawInk(now) {
 
 var ANIMATED = { speak: true, hear: true, dots: true };
 
+// Only animate while the Talk view (and so the canvas) is on screen.
+function animating() {
+    return ANIMATED[ink.mode] && !reducedMotion.matches && el.page.dataset.view === "talk";
+}
+
 function loop(now) {
     drawInk(now);
-    ink.raf = ANIMATED[ink.mode] && !reducedMotion.matches ? requestAnimationFrame(loop) : 0;
+    ink.raf = animating() ? requestAnimationFrame(loop) : 0;
+}
+
+function startInk() {
+    if (ink.raf) cancelAnimationFrame(ink.raf);
+    ink.raf = 0;
+    if (animating()) ink.raf = requestAnimationFrame(loop);
+    else drawInk(performance.now());
 }
 
 function setInk(mode) {
     if (ink.mode === mode) return;
     ink.mode = mode;
-    if (ink.raf) cancelAnimationFrame(ink.raf);
-    ink.raf = 0;
-    if (ANIMATED[mode] && !reducedMotion.matches) ink.raf = requestAnimationFrame(loop);
-    else drawInk(performance.now());
+    startInk();
+}
+
+/* ── Screen reader announcer ── */
+// Each message is a new node, so a quick "Thinking", reply, "Speaking" queue up
+// instead of replacing each other before they are read.
+function announce(text, lang) {
+    var p = document.createElement("p");
+    if (lang) p.lang = lang;
+    p.textContent = text;
+    el.announcer.append(p);
+    while (el.announcer.children.length > 3) el.announcer.firstElementChild.remove();
+}
+
+// Speak a status only when it changes; key "" (Listening, Hearing you) stays silent.
+function announceStatus(key, text) {
+    if (key !== announcedKey && text) announce(text);
+    announcedKey = key;
 }
 
 /* ── Status line ── */
@@ -189,27 +228,34 @@ function render() {
     var s = pipelineState;
     if (errorText && (s === "listening" || s === "idle" || s === "error")) {
         setInk("broken");
-        setStatus(errorText + " I heard you.", "red", { retry: !!lastUserText });
+        setStatus(errorText, "red", { retry: !!lastUserText });
+        announceStatus("error:" + errorText, errorText);
         return;
     }
     if (s === "speaking") {
         setInk("speak");
         setStatus("Speaking · talk over it to interrupt", "red", { stop: true });
+        announceStatus("speaking", "Speaking");
     } else if (s === "thinking" || s === "transcribing") {
         setInk("dots");
         setStatus("Thinking", "red", { stop: s === "thinking" });
+        announceStatus("thinking", "Thinking");
     } else if (muted) {
         setInk("gap");
         setStatus("Mic muted · typing still works", "ink");
+        announceStatus("", ""); // setMuted announces the change itself
     } else if (s === "processing_audio") {
         setInk("hear");
         setStatus("Hearing you", "ink");
+        announceStatus("", "");
     } else if (s === "idle") {
         setInk("flat");
         setStatus("Starting");
+        announceStatus("", "");
     } else {
         setInk("flat");
         setStatus("Listening");
+        announceStatus("", "");
     }
     if (busyTimer) {
         el.status.textContent = "Still answering · send it again when I’m done";
@@ -349,17 +395,22 @@ function handle(msg) {
         ink.target = data.audio_level;
         return;
     }
+    // The hello frame on connect carries state, muted and language together.
     if (data.voice_language) {
         selectLanguage(data.voice_language);
-        return;
+        if (Object.keys(data).length === 1) return; // a plain set_language reply
     }
+    if (typeof data.muted === "boolean") setMuted(data.muted, true);
 
+    // Echoed to every tab; an echo of the current state changes nothing.
     if (data.info === "muted" || data.info === "unmuted") {
         setMuted(data.info === "muted");
     }
     if (data.info === "busy") {
+        dropRejectedTurn(data.text);
         clearTimeout(busyTimer);
         busyTimer = setTimeout(function () { busyTimer = null; render(); }, 4000);
+        announce("Still answering. Send it again when I’m done.");
     }
     if (data.error && state !== "error") {
         errorText = data.error; // e.g. message too long
@@ -377,9 +428,9 @@ function handle(msg) {
     if (state === "transcribing" && data.text) {
         lastUserText = data.text;
         if (data.source === "text_input") {
-            if (pendingTyped) {
-                pendingTyped.lang = data.language || "";
-                pendingTyped = null;
+            var p = takePending(data.text);
+            if (p) {
+                p.turn.lang = data.language || "";
                 renderTurns();
             }
         } else {
@@ -389,6 +440,7 @@ function handle(msg) {
     }
     if (state === "thinking" && data.response) {
         addTurn("assistant", data.response, data.language);
+        announce(data.response, data.language ? htmlLang(data.language) : "");
         if (timing) timing.wrote = now;
     }
     if (state === "speaking" && timing) {
@@ -397,6 +449,7 @@ function handle(msg) {
     }
     if (state === "idle" && data.info === "conversation_reset") {
         turns = [];
+        pendingTyped = [];
         timing = null;
         errorText = "";
         showTiming();
@@ -418,11 +471,13 @@ function connect() {
     socket.addEventListener("open", function () {
         connected = true;
         reconnectDelay = 2000;
+        if (lost) announce("Reconnected");
+        lost = false;
         var saved = null;
         try { saved = localStorage.getItem("voiceLanguage"); } catch (_) {}
-        if (saved) send({ action: "set_language", language: saved });
-        refreshHealth();
-        render();
+        if (oneOf(saved, LANGS, null)) send({ action: "set_language", language: saved });
+        render(); // state, mute and language arrive in the server's hello frame
+
     });
 
     socket.addEventListener("message", function (event) {
@@ -430,6 +485,10 @@ function connect() {
     });
 
     socket.addEventListener("close", function () {
+        if (connected) {
+            lost = true;
+            announce("Lost the voice server. Retrying.");
+        }
         connected = false;
         scheduleReconnect();
     });
@@ -461,45 +520,62 @@ function sendText(text) {
     if (!text) return;
     if (!send({ action: "send_text", text: text })) return;
     errorText = "";
+    pendingTyped.push({ turn: addTurn("user", text, "", true), prevText: lastUserText });
     lastUserText = text;
-    pendingTyped = addTurn("user", text, "", true);
     timing = { typed: true, start: performance.now() };
     showTiming();
     render();
 }
 
-function setMuted(value) {
+// Oldest pending typed turn, matched by text when the server says which one.
+function takePending(text) {
+    var i = 0;
+    for (var j = 0; j < pendingTyped.length; j++) {
+        if (pendingTyped[j].turn.text === text) { i = j; break; }
+    }
+    return pendingTyped.splice(i, 1)[0] || null;
+}
+
+// The server turned a typed message away: take it back out of the transcript.
+function dropRejectedTurn(text) {
+    if (!pendingTyped.length) return;
+    var p = text ? takePending(text) : pendingTyped.pop(); // without text, the newest send was the one refused
+    var i = turns.indexOf(p.turn);
+    if (i >= 0) turns.splice(i, 1);
+    lastUserText = p.prevText;
+    renderTurns();
+}
+
+// quiet: apply without announcing (the hello frame on connect).
+function setMuted(value, quiet) {
+    var changed = value !== muted;
     muted = value;
     el.micToggle.textContent = value ? "Unmute" : "Mute mic";
     el.micToggle.setAttribute("aria-pressed", String(value));
+    if (changed && !quiet) announce(value ? "Mic muted" : "Mic on");
     render();
 }
 
 function selectLanguage(value) {
-    var radio = document.querySelector('input[name="voiceLanguage"][value="' + value + '"]');
-    if (radio) radio.checked = true;
+    var v = oneOf(value, LANGS, null);
+    if (v) radios[LANGS.indexOf(v)].checked = true;
 }
 
+// Only feeds the Developer view; live state comes over the socket.
 async function refreshHealth() {
     try {
         var response = await fetch("/health", { cache: "no-store" });
         var data = await response.json();
         el.devHealth.textContent = data.status === "ok" ? "healthy" : data.status;
-        if (typeof data.muted === "boolean") setMuted(data.muted);
-        if (data.voice_language) selectLanguage(data.voice_language);
-        if (data.pipeline_state) {
-            pipelineState = data.pipeline_state;
-            render();
-        }
     } catch (_) {
         el.devHealth.textContent = "health check failed";
     }
 }
 
 /* ── Views (hash routes: #talk, #settings, #developer) ── */
-function showView() {
-    var name = (location.hash || "#talk").slice(1);
-    if (!document.querySelector('[data-view="' + name + '"]')) name = "talk";
+// moved: true on hashchange, to refresh health and move focus to the new view.
+function showView(moved) {
+    var name = oneOf(location.hash.slice(1), VIEWS, "talk");
     document.querySelectorAll("main[data-view]").forEach(function (m) {
         m.hidden = m.dataset.view !== name;
     });
@@ -508,7 +584,14 @@ function showView() {
         else a.removeAttribute("aria-current");
     });
     el.page.dataset.view = name;
-    if (name === "talk") requestAnimationFrame(sizeInk);
+    if (name === "talk") requestAnimationFrame(function () { sizeInk(); startInk(); });
+    if (moved !== true) return;
+    if (name === "developer") refreshHealth();
+    if (name === "talk") {
+        (el.welcome.hidden ? el.chatInput : el.welcomeTitle).focus();
+    } else {
+        document.querySelector('main[data-view="' + name + '"] .page-title').focus();
+    }
 }
 
 /* ── Wiring ── */
@@ -529,6 +612,7 @@ el.micToggle.addEventListener("click", function () {
 el.stopButton.addEventListener("click", function () { send({ action: "interrupt" }); });
 el.retryButton.addEventListener("click", function () { if (lastUserText) sendText(lastUserText); });
 el.reconnectButton.addEventListener("click", function () {
+    if (socket && socket.readyState === WebSocket.CONNECTING) return; // already trying
     reconnectDelay = 2000;
     connect();
 });
@@ -539,27 +623,30 @@ el.detailsButton.addEventListener("click", function () {
 });
 el.resetButton.addEventListener("click", function () { send({ action: "reset" }); });
 
-document.querySelectorAll('input[name="voiceLanguage"]').forEach(function (r) {
+radios.forEach(function (r) {
     r.addEventListener("change", function () {
         send({ action: "set_language", language: r.value });
         try { localStorage.setItem("voiceLanguage", r.value); } catch (_) {}
     });
 });
 
-// Keyboard: M toggles the mic, Escape stops a reply (not while typing).
+// Keyboard: M toggles the mic when nothing is focused, Escape stops a reply (not while typing).
+// A view heading focused by showView counts as nothing focused.
 document.addEventListener("keydown", function (e) {
     if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === "Escape" && (pipelineState === "speaking" || pipelineState === "thinking")) send({ action: "interrupt" });
-    if (e.key === "m" || e.key === "M") el.micToggle.click();
+    var idle = document.activeElement === document.body || document.activeElement.matches("h1[tabindex]");
+    if (idle && (e.key === "m" || e.key === "M")) el.micToggle.click();
 });
 
-window.addEventListener("hashchange", showView);
+window.addEventListener("hashchange", function () { showView(true); });
 new ResizeObserver(sizeInk).observe(el.ink);
-reducedMotion.addEventListener("change", function () { var m = ink.mode; ink.mode = ""; setInk(m); });
+reducedMotion.addEventListener("change", startInk);
 
 /* ── Init ── */
 selectLanguage("auto");
 showView();
 renderTurns();
 setInk("flat");
+refreshHealth();
 connect();

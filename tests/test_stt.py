@@ -6,7 +6,7 @@ import pytest
 import soundfile as sf
 
 from src.models.audio import SpeechSegment
-from src.models.transcription import TranscriptionResult, WordTimestamp
+from src.models.transcription import TranscriptionResult
 from src.services.stt import SarvamSpeechToTextService
 
 
@@ -58,22 +58,7 @@ class TestSarvamSTT:
         assert result.duration_seconds == pytest.approx(30.0)
 
 
-class TestWordTimestamp:
-    def test_creation(self) -> None:
-        wt = WordTimestamp(text="hello", start=0.0, end=0.5)
-        assert (wt.text, wt.start, wt.end) == ("hello", 0.0, 0.5)
-
-    def test_optional_times(self) -> None:
-        wt = WordTimestamp(text="test")
-        assert wt.start is None and wt.end is None
-
-
 class TestTranscriptionResult:
     def test_creation(self) -> None:
-        result = TranscriptionResult(text="Hello world", language="en", duration_seconds=1.0)
-        assert result.text == "Hello world"
-        assert result.words == []
-
-    def test_with_words(self) -> None:
-        result = TranscriptionResult(text="hi", words=[WordTimestamp(text="hi", start=0.0, end=0.3)])
-        assert len(result.words) == 1
+        result = TranscriptionResult(text="Hello world", language="en-IN", duration_seconds=1.0)
+        assert (result.text, result.language, result.duration_seconds) == ("Hello world", "en-IN", 1.0)
