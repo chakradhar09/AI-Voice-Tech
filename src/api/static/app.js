@@ -551,10 +551,49 @@ function dropRejectedTurn(text) {
 function setMuted(value, quiet) {
     var changed = value !== muted;
     muted = value;
-    el.micToggle.textContent = value ? "Unmute" : "Mute mic";
-    el.micToggle.setAttribute("aria-pressed", String(value));
+    updateAction();
     if (changed && !quiet) announce(value ? "Mic muted" : "Mic on");
     render();
+}
+
+/* ── Composer: one button, the mic until there's a draft, then Send ── */
+function hasDraft() {
+    return el.chatInput.value.trim() !== "";
+}
+
+function updateAction() {
+    var b = el.micToggle;
+    if (hasDraft()) {
+        b.dataset.mode = "send";
+        b.setAttribute("aria-label", "Send");
+        b.removeAttribute("aria-pressed");
+        b.title = "Send (Enter)";
+    } else {
+        b.dataset.mode = muted ? "muted" : "mic";
+        b.setAttribute("aria-label", "Mute mic");
+        b.setAttribute("aria-pressed", String(muted));
+        b.title = (muted ? "Unmute mic" : "Mute mic") + " (Alt+M)";
+    }
+}
+
+// Browsers without CSS field-sizing grow the box here instead.
+var GROWS_ITSELF = window.CSS && CSS.supports("field-sizing", "content");
+function fitDraft() {
+    if (GROWS_ITSELF) return;
+    var t = el.chatInput;
+    t.style.height = "auto";
+    t.style.height = t.scrollHeight + "px"; // max-height in CSS caps it at five lines
+}
+
+function toggleMute() {
+    if (send({ action: muted ? "unmute" : "mute" })) setMuted(!muted);
+}
+
+function submitDraft() {
+    if (!sendText(el.chatInput.value)) return; // nothing sent: keep the draft
+    el.chatInput.value = "";
+    fitDraft();
+    updateAction();
 }
 
 // The server forgets the reply language when it restarts; this tab remembers it.
@@ -605,7 +644,19 @@ function showView(moved) {
 /* ── Wiring ── */
 el.chatForm.addEventListener("submit", function (e) {
     e.preventDefault();
-    if (sendText(el.chatInput.value)) el.chatInput.value = "";
+    submitDraft();
+});
+
+// Enter sends; Shift+Enter starts a new line. Not while an IME is composing a word.
+el.chatInput.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        submitDraft();
+    }
+});
+el.chatInput.addEventListener("input", function () {
+    fitDraft();
+    updateAction();
 });
 
 document.querySelectorAll(".example").forEach(function (b) {
@@ -613,7 +664,8 @@ document.querySelectorAll(".example").forEach(function (b) {
 });
 
 el.micToggle.addEventListener("click", function () {
-    if (send({ action: muted ? "unmute" : "mute" })) setMuted(!muted);
+    if (hasDraft()) submitDraft();
+    else toggleMute();
 });
 
 el.stopButton.addEventListener("click", function () { send({ action: "interrupt" }); });
@@ -644,11 +696,11 @@ document.addEventListener("keydown", function (e) {
     if (e.altKey) {
         if (e.code === "KeyM" && !e.shiftKey) {
             e.preventDefault();
-            el.micToggle.click();
+            toggleMute(); // never sends, even with a draft open
         }
         return;
     }
-    if (e.target instanceof HTMLInputElement) return;
+    if (e.target.matches("input, textarea")) return;
     if (e.key === "Escape" && (pipelineState === "speaking" || pipelineState === "thinking")) send({ action: "interrupt" });
 });
 

@@ -164,11 +164,15 @@ a {
 .masthead {
     display: flex;
     justify-content: space-between;
-    align-items: baseline;
+    align-items: center;
     gap: 16px;
 }
 
+/* Same 44px box as the nav links, text centered in it, so both sit on one center line. */
 .wordmark {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
     font-size: var(--text-xl);
     font-weight: 500;
     text-decoration: none;
@@ -206,8 +210,13 @@ a {
     flex-direction: column;
     justify-content: flex-end;
     gap: 32px;
-    max-width: 1120px;
     width: 100%;
+}
+
+/* The text keeps a reading width; the ink line runs the full width, edge to edge with the composer. */
+.welcome,
+.conversation {
+    max-width: 1120px;
 }
 
 .welcome {
@@ -420,12 +429,13 @@ a {
 
 .composer-form {
     display: flex;
-    align-items: center;
-    gap: 32px;
+    align-items: flex-end; /* the button stays on the last line as the draft grows */
+    gap: 24px;
 }
 
 .composer-field {
     flex: 1;
+    min-width: 0; /* a flex item never shrinks below its content without this */
     display: flex;
     border-bottom: 1px solid var(--rule);
     transition: border-color var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out);
@@ -437,27 +447,90 @@ a {
     box-shadow: 0 1px 0 0 var(--red);
 }
 
-.composer-field input {
+/* Wraps and grows with the draft, up to five lines, then scrolls. */
+.composer-field textarea {
     flex: 1;
     min-width: 0;
     min-height: 52px;
+    max-height: calc(5lh + 16px);
+    padding: 8px 0;
+    resize: none;
+    overflow-y: auto;
+    scrollbar-width: none;
+    field-sizing: content;
+    width: 100%;
+    overflow-wrap: anywhere; /* one long unbroken word wraps too */
     background: transparent;
     border: 0;
     font-size: var(--text-xl);
     font-style: italic;
+    line-height: 1.4;
     caret-color: var(--red);
 }
 
-.composer-field input::placeholder {
+.composer-field textarea::placeholder {
     color: var(--muted);
 }
 
-.composer-field input:focus-visible {
+.composer-field textarea:focus-visible {
     outline: none;
 }
 
-#micToggle[aria-pressed="true"] {
+/* Mic, muted mic and send share one spot; only the current one shows. */
+.action {
+    position: relative;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    margin-bottom: 4px;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: 50%;
+    color: var(--ink);
+    cursor: pointer;
+    transition: transform var(--dur) var(--ease-out), color var(--dur) var(--ease-out);
+}
+
+.action:hover {
     color: var(--red-text);
+}
+
+.action:active {
+    transform: scale(0.94);
+}
+
+.action[data-mode="muted"] {
+    color: var(--red-text);
+}
+
+.action .icon {
+    position: absolute;
+    inset: 10px;
+    width: 24px;
+    height: 24px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: 0;
+    transform: scale(0.6);
+    filter: blur(2px);
+    transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out), filter 180ms var(--ease-out);
+}
+
+.action[data-mode="mic"] .icon-mic,
+.action[data-mode="muted"] .icon-muted,
+.action[data-mode="send"] .icon-send {
+    opacity: 1;
+    transform: none;
+    filter: none;
+}
+
+/* A typed question keeps its line breaks in the transcript. */
+.turn-user > span:first-child {
+    white-space: pre-line;
 }
 
 /* ── Settings and Developer ── */
@@ -634,12 +707,16 @@ a {
     }
 
     .composer-form {
-        gap: 16px;
+        gap: 12px;
     }
 
-    .composer-field input {
+    .composer-field textarea {
         font-size: var(--text-s);
         min-height: 48px;
+    }
+
+    .action {
+        margin-bottom: 2px;
     }
 
     .row {
@@ -679,6 +756,8 @@ a {
     .example,
     .link-button,
     .composer-field,
+    .action,
+    .action .icon,
     .lang .opt {
         transition: none;
     }
